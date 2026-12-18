@@ -59,6 +59,22 @@ function startPrototype() {
   return { elements, keys, pads, tick, press, hide, buttons, state: () => lastDraw };
 }
 
+test('the cabinet enables both start controls and mode only after wiring input', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const { elements } = startPrototype();
+  for (const id of ['play', 'start', 'mode']) {
+    assert.match(html, new RegExp('id="' + id + '"[^>]* disabled'));
+    const control = elements.get('#' + id);
+    assert.equal(control.disabled, false);
+    assert.equal(typeof control[id === 'mode' ? 'onchange' : 'onclick'], 'function');
+  }
+  const play = elements.get('#play');
+  assert.equal(play.textContent, 'Start fight');
+  play.onclick();
+  assert.equal(elements.get('#starting').hidden, true);
+  assert.equal(elements.get('#pause').disabled, false);
+});
+
 test('prototype starts combat after the intro and advances after a KO', () => {
   const { elements, keys, tick, state } = startPrototype();
   elements.get('#mode').onchange({ target: { value: 'local' } });
