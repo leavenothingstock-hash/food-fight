@@ -7,7 +7,12 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     S = document.querySelector('#status'),
     startOverlay = document.querySelector('#starting'),
     pauseButton = document.querySelector('#pause'),
-    input = createFightInput(),
+    startButton = document.querySelector('#start'),
+    input = createFightInput({
+      onStart: () => { if (!run || ended) start(); },
+      onPause: togglePause,
+      onBlur: () => { if (!pause) togglePause(); },
+    }),
     F = [{}, {}],
     P = [],
     Q = [];
@@ -64,7 +69,11 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     noticeTicks = 90;
     ended = false;
   }
+  function score() {
+    return 'Dillin ' + F[0].score + ' · ' + (mode === 'ai' ? 'CPU ' : 'Habanero ') + F[1].score;
+  }
   function start() {
+    input.clearHeld();
     F.forEach((f) => (f.score = 0));
     round = 1;
     reset();
@@ -73,13 +82,17 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     startOverlay.hidden = true;
     pauseButton.disabled = false;
     pauseButton.textContent = 'Pause';
+    startButton.textContent = 'Restart';
     S.textContent = 'First to two rounds wins!';
     C.focus({ preventScroll: true });
   }
   function togglePause() {
     if (!run || ended) return;
+    input.clearHeld();
     pause = !pause;
     pauseButton.textContent = pause ? 'Resume' : 'Pause';
+    S.textContent = (pause ? 'Paused · ' : '') + score();
+    if (!pause) C.focus({ preventScroll: true });
   }
   function burst(x, y, color, n = 16) {
     for (let i = 0; i < n; i++)
@@ -103,7 +116,7 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
   }
   function finish() {
     if (delay || ended) return;
-    let w = F[0].hp === F[1].hp ? null : F[0].hp > F[1].hp ? F[0] : F[1];
+    const w = F[0].hp === F[1].hp ? null : F[0].hp > F[1].hp ? F[0] : F[1];
     if (w) w.score++;
     notice = w
       ? (w.id ? 'HERR HABANERO' : 'DOUBLE-O-DILL') + ' WINS!'
@@ -112,31 +125,36 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     delay = 150;
     roundComplete = true;
     ended = F.some((f) => f.score === 2);
+    S.textContent = (w ? 'Round ' + round : 'Draw') + ' · ' + score();
     if (ended) {
       notice = w?.id ? 'HABANERO REIGNS!' : 'LICENSE TO DILL!';
       pauseButton.disabled = true;
-      S.textContent = 'Match complete. Press START for rematch.';
+      startButton.textContent = 'Rematch';
+      S.textContent = (w.id ? 'Habanero wins!' : 'Dillin wins!') + ' · ' + score();
     }
   }
   function update() {
     if (!run || pause) return;
     if (noticeTicks) noticeTicks--;
     if (delay) {
+      input.clearTaps();
       delay--;
       if (!delay && roundComplete && !ended) {
         round++;
         reset();
+        S.textContent = 'Round ' + round + ' · ' + score();
       }
       return;
     }
     if (ended) return;
     if (++clock === 60) {
       clock = 0;
-      if (--timer <= 0) finish();
+      if (--timer <= 0) return finish();
     }
     const order = F[1].x >= F[0].x ? [0, 1] : [1, 0];
     const previousX = F.map((f) => f.x);
     F.forEach((f, i) => {
+      if (roundComplete) return;
       const e = F[1 - i];
       const grounded = f.y === GROUND;
       let a = input.read(i, mode === 'ai');
@@ -217,7 +235,7 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
       left.x = clamp(left.x - overlap / 2, LEFT_EDGE, RIGHT_EDGE - BODY_WIDTH);
       right.x = left.x + BODY_WIDTH;
     }
-    for (let i = Q.length - 1; i >= 0; i--) {
+    for (let i = Q.length - 1; i >= 0 && !roundComplete; i--) {
       let q = Q[i],
         e = F[1 - q.id];
       q.x += q.vx;
@@ -269,7 +287,10 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     draw();
     requestAnimationFrame(loop);
   }
-  document.querySelector('#start').onclick = start;
+  if (window.self === window.top && window.location?.pathname.startsWith('/games-assets/food-fight/')) {
+    document.querySelector('#arcade').hidden = false;
+  }
+  startButton.onclick = start;
   document.querySelector('#play').onclick = start;
   pauseButton.onclick = togglePause;
   document.querySelector('#mode').onchange = (e) => {

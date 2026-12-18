@@ -1,5 +1,30 @@
 # Double-O-Dill: Food Fight
 
+## Illustrated arcade game
+
+Open the **index.html at the repository root** to play Double-O-Dill against Herr Habanero. For a hosted copy, keep that file and the entire `playtest/` directory together. No build step, sign-in or network connection is required.
+
+Choose **vs Computer** to fight as Dillin or **2 Players** to play together on one device. The first fighter to win two rounds takes the match. Each round lasts up to 99 seconds.
+
+| Action | Dillin | Herr Habanero | Standard controller |
+|---|---|---|---|
+| Move | A, D | Left, Right | Left stick or D-pad |
+| Jump | W | Up | A / Cross |
+| Punch | F | J | X / Square |
+| Heavy | G | K | Y / Triangle |
+| Special | H | L | B / Circle |
+| Block | R | U | LB / L1 |
+
+Press Enter to start or rematch. P or Escape pauses and resumes. On a controller, use Start or Menu. Switching away pauses an active fight until you resume it.
+
+The touch controls operate Dillin. Slide your thumb between the arrows to change direction, and use another finger to jump or attack. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller.
+
+Run `node --test tests/prototype.test.mjs` to check the illustrated game. The tests include simulated controllers and touch events. `npm test` runs both games’ tests.
+
+## Alternate game in web/
+
+The remaining sections cover the separate `web/` version, including its own controls, menus, fighters, training and portable build. `npm start` and `npm run build` target that version.
+
 A 2D one-on-one arcade fighting game set in the Double-O-Dill universe. It runs in any modern desktop browser with no install and no runtime dependencies.
 
 **Playable now:** Double-O-Dill (balanced spy pickle) vs Herr Habanero (rushdown fire pepper), on two animated stages, with Local Versus, Single Player (4 AI difficulties) and Training modes, super moves, and a finishing move for each fighter.
@@ -15,7 +40,7 @@ Open the URL, press Enter. Or build one portable file you can double-click:
 ```
 npm install          # one dev dependency (esbuild), only needed for the build
 npm run build        # writes dist/Double-O-Dill-Food-Fight.html
-npm test             # 40 automated tests (simulation, AI, input)
+npm test             # automated tests for both versions
 ```
 
 ## Controls (all remappable under Main Menu > Controls, saved in the browser)
