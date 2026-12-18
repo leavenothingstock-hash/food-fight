@@ -46,7 +46,8 @@ button:hover:not(:disabled), select:hover { border-color: var(--accent); }
 button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button:disabled { color: #9ea7a1; cursor: default; }
 #play { padding: .55em 1.4em; background: var(--accent); border-color: #eefabf; color: #172016; font-size: clamp(.72rem, 1.6vw, 1rem); font-weight: 900; text-transform: uppercase; letter-spacing: .08em; box-shadow: 0 4px 0 #657c3e, 0 10px 22px #0008; }
-#play:hover { background: #edf8b5; }
+#play:hover:not(:disabled) { background: #edf8b5; }
+#play:disabled { background: #283628; border-color: #66765b; color: #ebf4d9; box-shadow: none; cursor: progress; }
 .deck { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 7px 10px; background: #141d1e; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 5px 5px; }
 .actions, .mode { display: flex; gap: 6px; align-items: center; }
 .mode, #status { font-size: .82rem; color: var(--quiet); }

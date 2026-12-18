@@ -8,6 +8,8 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     startOverlay = document.querySelector('#starting'),
     pauseButton = document.querySelector('#pause'),
     startButton = document.querySelector('#start'),
+    playButton = document.querySelector('#play'),
+    modeSelect = document.querySelector('#mode'),
     input = createFightInput({
       onStart: () => { if (!run || ended) start(); },
       onPause: togglePause,
@@ -291,13 +293,16 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     document.querySelector('#arcade').hidden = false;
   }
   startButton.onclick = start;
-  document.querySelector('#play').onclick = start;
+  playButton.onclick = start;
   pauseButton.onclick = togglePause;
-  document.querySelector('#mode').onchange = (e) => {
+  modeSelect.onchange = (e) => {
     mode = e.target.value;
     start();
   };
   reset();
   run = false;
+  // The browser can paint the controls before the deferred scripts arrive.
+  playButton.textContent = 'Start fight';
+  playButton.disabled = startButton.disabled = modeSelect.disabled = false;
   requestAnimationFrame(loop);
 })();

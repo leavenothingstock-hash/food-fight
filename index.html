@@ -25,7 +25,7 @@
         <canvas id="g" width="960" height="540" tabindex="-1" aria-label="Double-O-Dill versus Herr Habanero" aria-describedby="status"></canvas>
         <div class="starting" id="starting">
           <p class="matchup"><span>Double-O-Dill</span> <b>VS</b> <span>Herr Habanero</span></p>
-          <button type="button" id="play">Start fight</button>
+          <button type="button" id="play" disabled>Loading…</button>
         </div>
       </section>
       <div class="touch-pad touch-move" role="group" aria-label="Player one movement">
@@ -42,11 +42,11 @@
     </div>
     <div class="deck">
       <div class="actions">
-        <button type="button" id="start">Start</button>
+        <button type="button" id="start" disabled>Start</button>
         <button type="button" id="pause" disabled>Pause</button>
       </div>
       <label class="mode"><span>Mode</span>
-        <select id="mode">
+        <select id="mode" disabled>
           <option value="ai">vs Computer</option>
           <option value="local">2 Players</option>
         </select>
