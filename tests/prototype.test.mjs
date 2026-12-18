@@ -3,7 +3,14 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 
-function startPrototype() {
+function makePad(index) {
+  return {
+    index, connected: true, mapping: 'standard', axes: [0],
+    buttons: Array.from({ length: 16 }, () => ({ pressed: false })),
+  };
+}
+
+function startPrototype({ loading = false } = {}) {
   const elements = new Map();
   const keys = {};
   const documentEvents = {};
@@ -19,13 +26,18 @@ function startPrototype() {
   });
   let frame;
   let lastDraw;
+  let paints = 0;
+  let art;
   let time = 0;
   const pads = [];
   const context = createContext({
     document: {
       querySelector(selector) {
         if (!elements.has(selector)) {
-          elements.set(selector, { getContext() {}, focus() {} });
+          elements.set(selector, {
+            disabled: true, getContext() {}, focus() {},
+            addEventListener(type, handler) { this[type] = handler; },
+          });
         }
         return elements.get(selector);
       },
@@ -36,17 +48,26 @@ function startPrototype() {
     window: { addEventListener: (type, handler) => { keys[type] = handler; } },
     navigator: { getGamepads: () => pads },
     requestAnimationFrame: (callback) => { frame = callback; },
-    paintFoodFight: (_context, state) => { lastDraw = state; },
+    createFightRenderer(events) {
+      art = events;
+      if (!loading) art.onReady();
+      return (_context, state) => {
+        paints++;
+        lastDraw = state;
+      };
+    },
   });
   for (const filename of ['input.js', 'game.js']) {
     runInContext(readFileSync(new URL('../playtest/' + filename, import.meta.url), 'utf8'), context);
   }
 
-  function tick(count) {
+  function tick(count, hz = 60) {
+    const before = paints;
     for (let i = 0; i < count; i++) {
-      time += 1000 / 60;
+      time += 1000 / hz;
       frame(time);
     }
+    return paints - before;
   }
   const press = (code, extra) => {
     keys.keydown({ code, preventDefault() {}, ...extra });
@@ -56,7 +77,7 @@ function startPrototype() {
     context.document.hidden = true;
     documentEvents.visibilitychange();
   };
-  return { elements, keys, pads, tick, press, hide, buttons, state: () => lastDraw };
+  return { elements, keys, pads, tick, press, hide, buttons, art, state: () => lastDraw };
 }
 
 test('the cabinet enables both start controls and mode only after wiring input', () => {
@@ -73,6 +94,82 @@ test('the cabinet enables both start controls and mode only after wiring input',
   play.onclick();
   assert.equal(elements.get('#starting').hidden, true);
   assert.equal(elements.get('#pause').disabled, false);
+});
+
+test('a missing stance sheet cannot start an invisible fight, and retry unlocks play', () => {
+  const { elements, press, tick, pads, art, state } = startPrototype({ loading: true });
+  const play = elements.get('#play');
+  const controller = makePad(0);
+  pads.push(controller);
+  controller.buttons[9].pressed = true;
+  press('Enter');
+  tick(150);
+  assert.equal(state().run, false);
+  for (const id of ['play', 'start', 'mode']) assert.ok(elements.get('#' + id).disabled);
+  let retries = 0;
+  art.onError(() => retries++);
+  assert.equal(play.textContent, 'Retry');
+  assert.equal(play.disabled, false);
+  play.onclick();
+  assert.equal(retries, 1);
+  assert.equal(play.disabled, true);
+  art.onReady();
+  tick(2);
+  assert.equal(state().run, false);
+  assert.equal(play.disabled, false);
+  play.onclick();
+  tick(2);
+  assert.ok(state().run);
+});
+
+test('only the stance sheet unlocks play and retry bypasses failed preloads', () => {
+  const images = [];
+  const context = createContext({
+    Image: class { constructor() { images.push(this); } },
+  });
+  runInContext(readFileSync(new URL('../playtest/graphics.js', import.meta.url), 'utf8'), context);
+  let ready = false;
+  let refreshed = false;
+  context.createFightRenderer({
+    onReady() { ready = true; },
+    onRefresh() { refreshed = true; },
+    onError(retry) { retry(); },
+  });
+  const fighters = images.find(image => image.src === 'playtest/fighters.webp');
+  for (const image of images) if (image !== fighters) image.onload();
+  assert.equal(refreshed, true);
+  assert.equal(ready, false);
+  fighters.onerror();
+  const retry = fighters.src;
+  assert.match(retry, /^playtest\/fighters\.webp\?/);
+  fighters.onerror();
+  assert.notEqual(fighters.src, retry);
+  assert.equal(ready, false);
+  fighters.onload();
+  assert.equal(ready, true);
+});
+
+test('high refresh displays conserve draws without slowing combat, pause or resume', () => {
+  const { tick, press, art, state, elements } = startPrototype();
+  const title = tick(120, 120);
+  assert.ok(title >= 19 && title <= 21);
+  press('Enter');
+  const fight = tick(360, 120);
+  assert.ok(fight >= 179 && fight <= 181);
+  assert.equal(state().timer, 98);
+  press('KeyP');
+  assert.equal(tick(120, 120), 1);
+  assert.ok(state().pause);
+  art.onRefresh(); // Art arriving late still updates the frozen canvas.
+  assert.equal(tick(120, 120), 1);
+  elements.get('#g').contextrestored();
+  assert.equal(tick(120, 120), 1);
+  assert.equal(tick(120, 120), 0);
+  assert.equal(state().timer, 98);
+  press('KeyP');
+  tick(120, 120);
+  assert.equal(state().pause, false);
+  assert.equal(state().timer, 97);
 });
 
 test('prototype starts combat after the intro and advances after a KO', () => {
@@ -97,10 +194,6 @@ test('prototype starts combat after the intro and advances after a KO', () => {
 
 test('prototype supports two gamepads, analog movement, and a single jump per press', () => {
   const { elements, pads, tick, state } = startPrototype();
-  const makePad = (index) => ({
-    index, connected: true, mapping: 'standard', axes: [0],
-    buttons: Array.from({ length: 16 }, () => ({ pressed: false })),
-  });
   const first = makePad(0);
   const second = makePad(2);
   pads.push(first, null, second);
@@ -142,6 +235,31 @@ test('prototype supports two gamepads, analog movement, and a single jump per pr
   first.buttons[9].pressed = true;
   tick(5);
   assert.equal(state().pause, false);
+});
+
+test('short controller taps between simulation steps work on either seat', () => {
+  for (const mode of ['local', 'ai']) {
+    const { elements, pads, tick, state } = startPrototype();
+    const first = makePad(0);
+    const second = makePad(1);
+    pads.push(first, second);
+    elements.get('#mode').onchange({ target: { value: mode } });
+    tick(95);
+    first.buttons[0].pressed = true;
+    second.buttons[3].pressed = true;
+    second.buttons[14].pressed = true;
+    assert.equal(tick(1, 120), 0);
+    first.buttons[0].pressed = false;
+    second.buttons[3].pressed = false;
+    second.buttons[14].pressed = false;
+    tick(2, 120);
+    const [a, b] = state().fighters;
+    assert.ok(a.y < 426);
+    assert.equal(a.attack, mode === 'ai' ? 'heavy' : '');
+    assert.equal(b.attack, mode === 'ai' ? '' : 'heavy');
+    assert.equal(a.x, 220);
+    if (mode === 'local') assert.equal(b.x, 740);
+  }
 });
 
 test('keyboard starts, pauses and resumes without accidentally restarting the round', () => {
@@ -242,6 +360,7 @@ test('the last hit locks the round score and Enter starts a fresh match after tw
     if (i === 0) tick(250);
   }
   assert.equal(state().ended, true);
+  assert.equal(tick(120, 120), 0);
   assert.equal(elements.get('#start').textContent, 'Rematch');
   assert.match(elements.get('#status').textContent, /Dillin wins!/);
   press('Enter');

@@ -16,6 +16,7 @@ function createFightInput({ onStart, onPause, onBlur }) {
   }
   function clearTaps() { taps.forEach((set) => set.clear()); }
   const slots = [null, null];
+  const padPresses = [0, 0];
   let menuDown = false;
 
   function releaseTouch(pointerId) {
@@ -85,7 +86,7 @@ function createFightInput({ onStart, onPause, onBlur }) {
     if (document.hidden) suspend();
   });
 
-  function poll() {
+  function poll(singlePlayer) {
     let connected = [];
     try {
       connected = Array.from(navigator.getGamepads?.() ?? [])
@@ -100,6 +101,18 @@ function createFightInput({ onStart, onPause, onBlur }) {
       const next = slots.indexOf(null);
       if (next < 0) break;
       if (!slots.some((assigned) => assigned?.index === pad.index)) slots[next] = pad;
+    }
+    // A fast display can sample a gamepad more than once per combat step.
+    // Remember newly pressed jump and attack buttons just like keyboard taps.
+    for (let slot = 0; slot < slots.length; slot++) {
+      let down = 0;
+      for (let action = 2; action <= 5; action++) {
+        if (!slots[slot]?.buttons[gamepadButtons[action]]?.pressed) continue;
+        const bit = 1 << action;
+        down |= bit;
+        if (!(padPresses[slot] & bit)) tap(singlePlayer ? 0 : slot, action);
+      }
+      padPresses[slot] = down;
     }
     const pressed = slots.some((pad) => pad?.buttons[9]?.pressed);
     const newPress = pressed && !menuDown;

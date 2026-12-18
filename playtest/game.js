@@ -29,6 +29,8 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     noticeTicks = 0,
     clock = 0,
     last = 0,
+    lastPaint = 0,
+    needsPaint = true,
     acc = 0,
     ended = false;
   const GROUND = 426;
@@ -75,12 +77,14 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     return 'Dillin ' + F[0].score + ' · ' + (mode === 'ai' ? 'CPU ' : 'Habanero ') + F[1].score;
   }
   function start() {
+    if (startButton.disabled) return;
     input.clearHeld();
     F.forEach((f) => (f.score = 0));
     round = 1;
     reset();
     run = true;
     pause = false;
+    needsPaint = true;
     startOverlay.hidden = true;
     pauseButton.disabled = false;
     pauseButton.textContent = 'Pause';
@@ -92,6 +96,7 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     if (!run || ended) return;
     input.clearHeld();
     pause = !pause;
+    needsPaint = true;
     pauseButton.textContent = pause ? 'Resume' : 'Pause';
     S.textContent = (pause ? 'Paused · ' : '') + score();
     if (!pause) C.focus({ preventScroll: true });
@@ -275,25 +280,31 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
     });
   }
   function loop(t) {
-    if (input.poll()) {
+    if (input.poll(mode === 'ai')) {
       if (!run || ended) start();
       else togglePause();
     }
-    acc += Math.min(50, t - last || 17);
+    // Keep polling for controller input even on a frozen frame. Only redraw
+    // combat on simulation steps, and animate the title at about 20 fps.
+    if (run && !pause && !ended) acc += Math.min(50, t - last || 17);
+    else acc = 0;
     last = t;
     let n = 0;
     while (acc >= 1000 / 60 && n++ < 4) {
       update();
       acc -= 1000 / 60;
     }
-    draw();
+    if (needsPaint || n || (!run && Math.round(t - lastPaint) >= 1000 / 20)) {
+      draw();
+      needsPaint = false;
+      lastPaint = t;
+    }
     requestAnimationFrame(loop);
   }
   if (window.self === window.top && window.location?.pathname.startsWith('/games-assets/food-fight/')) {
     document.querySelector('#arcade').hidden = false;
   }
   startButton.onclick = start;
-  playButton.onclick = start;
   pauseButton.onclick = togglePause;
   modeSelect.onchange = (e) => {
     mode = e.target.value;
@@ -301,8 +312,28 @@ const FIGHT_ATTACK_IMPACT = { light: 6, heavy: 13, special: 18 };
   };
   reset();
   run = false;
-  // The browser can paint the controls before the deferred scripts arrive.
-  playButton.textContent = 'Start fight';
-  playButton.disabled = startButton.disabled = modeSelect.disabled = false;
+  // Start shortcuts must wait for the same fighter artwork as the buttons.
+  const refresh = () => { needsPaint = true; };
+  C.addEventListener('contextrestored', refresh);
+  const paintFoodFight = createFightRenderer({
+    onRefresh: refresh,
+    onReady() {
+      refresh();
+      playButton.textContent = 'Start fight';
+      playButton.onclick = start;
+      playButton.disabled = startButton.disabled = modeSelect.disabled = false;
+    },
+    onError(retry) {
+      S.textContent = 'Fighters could not load. Check your connection and retry.';
+      playButton.textContent = 'Retry';
+      playButton.disabled = false;
+      playButton.onclick = () => {
+        playButton.disabled = true;
+        playButton.textContent = 'Loading…';
+        S.textContent = 'First to two rounds wins!';
+        retry();
+      };
+    },
+  });
   requestAnimationFrame(loop);
 })();
