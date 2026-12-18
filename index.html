@@ -17,11 +17,12 @@
         <p class="series">DOUBLE-O-DILL</p>
         <h1>FOOD <span>FIGHT</span></h1>
       </div>
+      <a id="arcade" href="/games" hidden>‹ Arcade</a>
       <p class="mission">Operation Scoville<br><span>Brine Division</span></p>
     </header>
     <div class="playfield">
       <section class="screen" aria-label="Food Fight arena">
-        <canvas id="g" width="960" height="540" tabindex="-1" aria-label="Double-O-Dill versus Herr Habanero"></canvas>
+        <canvas id="g" width="960" height="540" tabindex="-1" aria-label="Double-O-Dill versus Herr Habanero" aria-describedby="status"></canvas>
         <div class="starting" id="starting">
           <p class="matchup"><span>Double-O-Dill</span> <b>VS</b> <span>Herr Habanero</span></p>
           <button type="button" id="play">Start fight</button>
@@ -41,24 +42,28 @@
     </div>
     <div class="deck">
       <div class="actions">
-        <button type="button" id="start">Start / Rematch</button>
+        <button type="button" id="start">Start</button>
         <button type="button" id="pause" disabled>Pause</button>
       </div>
-      <label class="mode">Mode
+      <label class="mode"><span>Mode</span>
         <select id="mode">
           <option value="ai">vs Computer</option>
           <option value="local">2 Players</option>
         </select>
       </label>
-      <p id="status" role="status">Choose a mode and start the fight.</p>
+      <p id="status" role="status">First to two rounds wins!</p>
     </div>
+    <p class="quick-keys">
+      <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Special · <kbd>R</kbd> Block · <kbd>P</kbd> Pause
+    </p>
     <details class="controls">
       <summary>Controls</summary>
       <div class="bindings">
+        <p><kbd>Enter</kbd> Start or rematch · <kbd>P</kbd> Pause or resume · First to two rounds wins.</p>
         <p><strong>Dillin</strong> <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Seed shot · <kbd>R</kbd> Block</p>
         <p><strong>Habanero</strong> <kbd>←</kbd> <kbd>→</kbd> Move · <kbd>↑</kbd> Jump · <kbd>J</kbd> Punch · <kbd>K</kbd> Heavy · <kbd>L</kbd> Fireball · <kbd>U</kbd> Block</p>
         <p><strong>Gamepad</strong> Left stick or D-pad Move · A / Cross Jump · X / Square Punch · Y / Triangle Heavy · B / Circle Special · LB / L1 Block · Menu / Options Start, pause, or rematch</p>
-        <p class="touch-help"><strong>Touch</strong> The on-screen buttons control Dillin. Hold direction or block while pressing another button.</p>
+        <p class="touch-help"><strong>Touch</strong> The buttons control Dillin. Hold a direction and tap Jump, or slide between the arrows to turn. For local two player fights, use a keyboard or second controller for Habanero.</p>
       </div>
     </details>
   </main>

@@ -1,5 +1,5 @@
 /* Combine keyboard, touch and standard gamepads for the arcade prototype. */
-function createFightInput() {
+function createFightInput({ onStart, onPause, onBlur }) {
   const keyboard = [
     ['KeyA', 'KeyD', 'KeyW', 'KeyF', 'KeyG', 'KeyH', 'KeyR'],
     ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyJ', 'KeyK', 'KeyL', 'KeyU'],
@@ -8,6 +8,13 @@ function createFightInput() {
   const gamepadButtons = [14, 15, 0, 2, 3, 1, 4];
   const keys = new Set();
   const touches = new Map();
+  // A fast jump or attack can begin and end between two simulation steps.
+  // Latch just that press. Motion and block always follow the live hold.
+  const taps = [new Set(), new Set()];
+  function tap(player, action) {
+    if (action >= 2 && action <= 5) taps[player].add(action);
+  }
+  function clearTaps() { taps.forEach((set) => set.clear()); }
   const slots = [null, null];
   let menuDown = false;
 
@@ -23,9 +30,22 @@ function createFightInput() {
       if (event.button !== 0) return;
       event.preventDefault();
       button.setPointerCapture(event.pointerId);
+      tap(0, Number(button.dataset.action));
       touches.set(event.pointerId, button);
       button.classList.add('held');
     });
+    // Pointer capture keeps the release reliable. Hit-test only the two
+    // direction buttons so the other thumb can continue attacking.
+    if (Number(button.dataset.action) < 2) {
+      button.addEventListener('pointermove', (event) => {
+        if (!touches.has(event.pointerId)) return;
+        const next = document.elementFromPoint(event.clientX, event.clientY);
+        if (!['0', '1'].includes(next?.dataset?.action) || next === touches.get(event.pointerId)) return;
+        releaseTouch(event.pointerId);
+        touches.set(event.pointerId, next);
+        next.classList.add('held');
+      });
+    }
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       button.addEventListener(type, (event) => releaseTouch(event.pointerId));
     }
@@ -34,18 +54,35 @@ function createFightInput() {
 
   function clearHeld() {
     keys.clear();
+    clearTaps();
     for (const id of touches.keys()) releaseTouch(id);
   }
   window.addEventListener('keydown', (event) => {
-    if (!boundKeys.has(event.code) || event.target?.tagName === 'SELECT') return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.target?.tagName === 'SELECT') return;
+    if (event.code === 'Enter' && !['BUTTON', 'A', 'SUMMARY'].includes(event.target?.tagName)) {
+      event.preventDefault();
+      if (!event.repeat) onStart();
+      return;
+    }
+    if (event.code === 'KeyP' || event.code === 'Escape') {
+      event.preventDefault();
+      if (!event.repeat) onPause();
+      return;
+    }
+    if (!boundKeys.has(event.code)) return;
     event.preventDefault();
+    if (!event.repeat) keyboard.forEach((codes, slot) => tap(slot, codes.indexOf(event.code)));
     keys.add(event.code);
   });
   window.addEventListener('keyup', (event) => keys.delete(event.code));
-  window.addEventListener('blur', clearHeld);
+  function suspend() {
+    clearHeld();
+    onBlur();
+  }
+  window.addEventListener('blur', suspend);
   window.addEventListener('orientationchange', clearHeld);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) clearHeld();
+    if (document.hidden) suspend();
   });
 
   function poll() {
@@ -72,6 +109,8 @@ function createFightInput() {
 
   function read(player, singlePlayer) {
     const actions = keyboard[player].map((code) => Number(keys.has(code)));
+    for (const index of taps[player]) actions[index] = 1;
+    taps[player].clear();
     if (player === 0) {
       for (const button of touches.values()) actions[Number(button.dataset.action)] = 1;
     }
@@ -89,5 +128,5 @@ function createFightInput() {
     return actions;
   }
 
-  return { poll, read };
+  return { poll, read, clearHeld, clearTaps };
 }
