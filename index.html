@@ -1,3 +1,66 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Double-O-Dill: Food Fight</title><style>body{margin:0;background:radial-gradient(#304153,#090e19);color:#f4f6d4;font:15px system-ui;text-align:center}h1{font-size:clamp(26px,5vw,55px);margin:12px 0 0;color:#d7f77e;letter-spacing:.12em;text-shadow:3px 4px #33572c}p{margin:4px 0 12px;color:#f9c577}canvas{width:min(98vw,1080px);aspect-ratio:16/9;border:3px solid #839b79;border-radius:12px;box-shadow:0 18px 45px #0008}button,select{margin:12px 5px;padding:10px 16px;border:1px solid #a2c584;border-radius:8px;background:#273f44;color:#fff;font-weight:bold;cursor:pointer}.help{font-size:13px;color:#d0d6cf;padding:8px 16px 25px;line-height:1.8}</style><h1>DOUBLE-O-DILL</h1><p>FOOD FIGHT — OPERATION SCOVILLE</p><canvas id="g" width="960" height="540"></canvas><div><button id="start">START / REMATCH</button><button id="pause">PAUSE</button><select id="mode"><option value="ai">VS COMPUTER</option><option value="local">2 PLAYERS</option></select></div><div id="status">Press START to begin.</div><div class="help">DILLIN: A/D move · W jump · F punch · G heavy · H seed shot · R block<br>HABANERO: ←/→ move · ↑ jump · J punch · K heavy · L fireball · U block<br>Gamepads: left stick move · A jump · X punch · Y heavy · B special · LB block</div><script>
-(()=>{'use strict';const C=document.querySelector('#g'),c=C.getContext('2d'),S=document.querySelector('#status'),K=new Set(),F=[{},{}],P=[],Q=[];let run=false,pause=false,mode='ai',timer=99,round=1,delay=0,notice='',noticeTicks=0,clock=0,last=0,acc=0,ended=false;const controls=[['KeyA','KeyD','KeyW','KeyF','KeyG','KeyH','KeyR'],['ArrowLeft','ArrowRight','ArrowUp','KeyJ','KeyK','KeyL','KeyU']];const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),rnd=(a,b)=>a+Math.random()*(b-a);function reset(){F.forEach((f,i)=>Object.assign(f,{id:i,x:i?740:220,y:426,vx:0,vy:0,hp:100,face:i?-1:1,attack:'',t:0,stun:0,block:false,cd:0,score:f.score||0,ai:0}));Q.length=0;P.length=0;timer=99;clock=0;delay=80;notice='ROUND '+round;noticeTicks=90;ended=false}function start(){F.forEach(f=>f.score=0);round=1;reset();run=true;pause=false;S.textContent='First to two rounds wins!'}function burst(x,y,color,n=16){for(let i=0;i<n;i++)P.push({x,y,vx:rnd(-6,6),vy:rnd(-8,2),life:rnd(12,28),color})}function inp(i){let a=controls[i].map(k=>K.has(k)),g=navigator.getGamepads?.()[i];if(g){a[0]||=(g.axes[0]||0)<-.4||g.buttons[14]?.pressed;a[1]||=(g.axes[0]||0)>.4||g.buttons[15]?.pressed;a[2]||=g.buttons[0]?.pressed;a[3]||=g.buttons[2]?.pressed;a[4]||=g.buttons[3]?.pressed;a[5]||=g.buttons[1]?.pressed;a[6]||=g.buttons[4]?.pressed}return a}function hit(e,f,d){let block=e.block&&e.y===426;e.hp=clamp(e.hp-(block?Math.ceil(d/5):d),0,100);e.stun=block?7:15;e.vx=f.face*(block?3:8);if(!block&&d>10)e.vy=-4;burst(e.x,e.y-104,block?'#a4edff':f.id?'#ff824a':'#e6ff82');if(!e.hp)finish()}function finish(){if(delay||ended)return;let w=F[0].hp===F[1].hp?null:F[0].hp>F[1].hp?F[0]:F[1];if(w)w.score++;notice=w?(w.id?'HERR HABANERO':'DOUBLE-O-DILL')+' WINS!':'DRAW!';noticeTicks=140;delay=150;ended=F.some(f=>f.score===2);if(ended){notice=w?.id?'HABANERO REIGNS!':'LICENSE TO DILL!';S.textContent='Match complete. Press START for rematch.'}}function update(){if(!run||pause)return;if(delay){delay--;if(!delay&&!ended){round++;reset()}return}if(++clock===60){clock=0;if(--timer<=0)finish()}F.forEach((f,i)=>{const e=F[1-i];let a=inp(i);f.face=e.x>f.x?1:-1;if(i===1&&mode==='ai'){f.ai++;const d=e.x-f.x,ad=Math.abs(d);a=[ad>90&&d<0,ad>90&&d>0,f.ai%180===0,ad<95&&f.ai%26===0,ad<95&&f.ai%67===0,ad>160&&f.ai%90===0,ad<95&&f.ai%70<15]}if(f.stun)f.stun--;if(f.cd)f.cd--;f.block=a[6]&&!f.attack&&!f.stun&&f.y===426;if(!f.stun){if(!f.attack&&!f.block)f.vx=(Number(a[1])-Number(a[0]))*3.7;else f.vx*=.7;if(a[2]&&f.y===426&&!f.attack&&!f.block)f.vy=-12.5;if(!f.attack&&!f.cd&&!f.block){const name=a[5]?'special':a[4]?'heavy':a[3]?'light':null;if(name){f.attack=name;f.t=0}}}else f.vx*=.82;if(f.attack){f.t++;const start=f.attack==='light'?6:f.attack==='heavy'?13:18;if(f.t===start){if(f.attack==='special'){Q.push({x:f.x+f.face*44,y:f.y-105,vx:f.face*8,id:i,life:85});burst(f.x+f.face*44,f.y-105,i?'#ff7842':'#dfff75',8)}else if(Math.abs(e.x-f.x)<(f.attack==='light'?115:140)&&Math.abs(e.y-f.y)<75)hit(e,f,f.attack==='light'?7:13)}if(f.t>start+23){f.attack='';f.cd=7}}f.vy+=.65;f.y=Math.min(426,f.y+f.vy);if(f.y===426&&f.vy>0)f.vy=0;f.x=clamp(f.x+f.vx,48,912)});let d=F[1].x-F[0].x;if(Math.abs(d)<75&&Math.abs(F[0].y-F[1].y)<85){let s=Math.sign(d)||1;F[0].x-=s*2;F[1].x+=s*2}for(let i=Q.length-1;i>=0;i--){let q=Q[i],e=F[1-q.id];q.x+=q.vx;q.life--;if(Math.abs(q.x-e.x)<40&&Math.abs(q.y-(e.y-100))<60){hit(e,F[q.id],10);Q.splice(i,1)}else if(q.life<=0||q.x<0||q.x>960)Q.splice(i,1)}for(let i=P.length-1;i>=0;i--){let p=P[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.3;if(--p.life<=0)P.splice(i,1)}if(noticeTicks)noticeTicks--}function rect(x,y,w,h,col,r=0){c.fillStyle=col;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}function oval(x,y,w,h,col){c.fillStyle=col;c.beginPath();c.ellipse(x,y,w,h,0,0,7);c.fill()}function line(x,y,X,Y,col,width){c.strokeStyle=col;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()}function label(t,x,y,size,col='#fff',align='center'){c.font='900 '+size+'px system-ui';c.fillStyle=col;c.textAlign=align;c.fillText(t,x,y)}function stage(t){let g=c.createLinearGradient(0,0,0,430);g.addColorStop(0,'#121d3c');g.addColorStop(.6,'#3a4b51');g.addColorStop(1,'#98744b');c.fillStyle=g;c.fillRect(0,0,960,540);for(let i=0;i<11;i++){let x=i*99-30;rect(x,110+(i%3)*21,75,280,'#192b3d',3);for(let j=0;j<5;j++)rect(x+12,155+j*35,13,12,'#d9b27644',2)}rect(0,337,960,95,'#364e4a');for(let i=0;i<7;i++){let x=i*145+20;rect(x,268,110,151,'#637c65',13);rect(x+10,281,90,106,'#9fc1a0',8);rect(x+16,290,78,90,'#517d61',6);for(let j=0;j<4;j++)oval(x+25+j*19,335+Math.sin(t/20+j+i)*5,7,26,'#a8cc58');rect(x+9,386,94,16,'#cba45d',3);label('BRINE',x+55,398,10,'#273f3b')}rect(0,425,960,115,'#26353f');rect(0,425,960,11,'#efb75b');for(let i=0;i<24;i++)line(i*48,438,i*48-50,540,'#42545b',2)}function drawF(f){let x=f.x,y=f.y,bob=Math.sin(performance.now()/170)*2;oval(x,434,53,10,'#0008');c.save();c.translate(x,y+bob);c.scale(f.face,1);if(f.stun&&Math.floor(performance.now()/70)%2)c.globalAlpha=.7;line(-17,-42,-22,-5,f.id?'#57292a':'#29432d',15);line(17,-42,25,-5,f.id?'#57292a':'#29432d',15);oval(-25,-4,21,8,'#161f25');oval(28,-4,21,8,'#161f25');if(!f.id){oval(0,-100,45,85,'#244b2d');oval(0,-103,38,82,'#91ca46');oval(-13,-121,22,47,'#b9de64');for(const [dx,dy]of [[-23,-146],[20,-150],[-24,-90],[17,-70]])oval(dx,dy,4,7,'#5b9b38');rect(-25,-192,52,20,'#18282d',3);rect(-36,-174,72,8,'#18282d',3);rect(-29,-123,58,21,'#1b3335',9);oval(-13,-112,10,8,'#fff6c8');oval(13,-112,10,8,'#fff6c8');oval(-10,-112,4,5,'#1b2927');oval(16,-112,4,5,'#1b2927');line(-12,-88,13,-86,'#32582e',3);rect(-16,-51,32,31,'#293e3c',5);line(-32,-73,-44,-46,'#315331',12);oval(-44,-46,12,11,'#a6d85a');line(31,-73,f.attack?65:43,f.attack?-99:-46,'#315331',12);oval(f.attack?65:43,f.attack?-99:-46,12,11,'#a6d85a');rect(-17,-46,34,7,'#14262a',3);rect(-5,-46,11,7,'#e7b75a',2)}else{oval(0,-106,47,81,'#79222b');oval(0,-108,40,78,'#ef532b');oval(-13,-126,22,45,'#ff9b43');line(-2,-180,4,-204,'#3c8e39',12);rect(-39,-150,78,18,'#77272d',5);rect(-28,-139,24,20,'#22232d',4);rect(6,-139,24,20,'#22232d',4);oval(-17,-129,5,5,'#fff3a5');oval(20,-129,5,5,'#fff3a5');rect(-20,-91,40,11,'#481b26',6);for(let i=0;i<5;i++)oval(-15+i*8,-88,3,5,'#fff2be');rect(-28,-61,56,38,'#532b32',8);rect(-24,-44,48,8,'#d9b36b',3);line(-35,-68,-48,-42,'#7c3030',14);oval(-49,-41,12,12,'#f88c3f');line(35,-68,f.attack?69:49,f.attack?-99:-41,'#7c3030',14);oval(f.attack?69:49,f.attack?-99:-41,12,12,'#f88c3f')}c.restore()}function draw(){stage(performance.now()/100);Q.forEach(q=>{oval(q.x,q.y,22,13,q.id?'#ff6b32':'#d9fa6b');oval(q.x-12*Math.sign(q.vx),q.y,13,7,'#ffffff88')});F.forEach(drawF);P.forEach(p=>oval(p.x,p.y,Math.max(1,p.life/5),Math.max(1,p.life/5),p.color));rect(16,17,928,84,'#0b1723e8',12);rect(28,28,390,25,'#472b37',5);rect(542,28,390,25,'#472b37',5);rect(30,30,386*F[0].hp/100,21,'#b3e95b',4);rect(930-386*F[1].hp/100,30,386*F[1].hp/100,21,'#ff7643',4);label('DOUBLE-O-DILL',30,79,18,'#e5f3bd','left');label('HERR HABANERO',930,79,18,'#ffe0c4','right');rect(437,20,86,66,'#d9b86b',9);rect(442,25,76,56,'#1a2c37',7);label(String(timer).padStart(2,'0'),480,67,36,'#fff2c4');for(let i=0;i<2;i++){oval(49+i*27,94,9,9,i<F[0].score?'#d6ff79':'#4c595a');oval(911-i*27,94,9,9,i<F[1].score?'#ff884d':'#4c595a')}if(noticeTicks){rect(175,169,610,91,'#091522e8',14);label(notice,480,225,Math.min(35,570/Math.max(12,notice.length)*1.5),'#fce8a6')}if(!run||pause){rect(185,175,590,115,'#0b1827ee',15);label(pause?'PAUSED':'OPERATION SCOVILLE',480,222,33,'#e7fa91');label(pause?'PRESS RESUME':'PRESS START TO FIGHT',480,264,20,'#fff0c8')}if(ended){rect(210,300,540,57,'#0b1827e8',10);label('PRESS START FOR REMATCH',480,336,22,'#d9f79b')}}function loop(t){acc+=Math.min(50,t-last||17);last=t;let n=0;while(acc>=1000/60&&n++<4){update();acc-=1000/60}draw();requestAnimationFrame(loop)}window.addEventListener('keydown',e=>{if(controls.flat().includes(e.code))e.preventDefault();K.add(e.code)});window.addEventListener('keyup',e=>K.delete(e.code));window.addEventListener('blur',()=>K.clear());document.querySelector('#start').onclick=start;document.querySelector('#pause').onclick=e=>{if(run){pause=!pause;e.target.textContent=pause?'RESUME':'PAUSE'}};document.querySelector('#mode').onchange=e=>{mode=e.target.value;start()};reset();run=false;requestAnimationFrame(loop)})();
-</script></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Double-O-Dill · Food Fight</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="playtest/arcade.css">
+  <script defer src="playtest/graphics.js"></script>
+  <script defer src="playtest/input.js"></script>
+  <script defer src="playtest/game.js"></script>
+</head>
+<body>
+  <main class="cabinet">
+    <header class="marquee">
+      <div>
+        <p class="series">DOUBLE-O-DILL</p>
+        <h1>FOOD <span>FIGHT</span></h1>
+      </div>
+      <p class="mission">Operation Scoville<br><span>Brine Division</span></p>
+    </header>
+    <div class="playfield">
+      <section class="screen" aria-label="Food Fight arena">
+        <canvas id="g" width="960" height="540" tabindex="-1" aria-label="Double-O-Dill versus Herr Habanero"></canvas>
+        <div class="starting" id="starting">
+          <p class="matchup"><span>Double-O-Dill</span> <b>VS</b> <span>Herr Habanero</span></p>
+          <button type="button" id="play">Start fight</button>
+        </div>
+      </section>
+      <div class="touch-pad touch-move" role="group" aria-label="Player one movement">
+        <button type="button" data-action="2">Jump</button>
+        <button type="button" data-action="0" aria-label="Move left">◀</button>
+        <button type="button" data-action="1" aria-label="Move right">▶</button>
+      </div>
+      <div class="touch-pad touch-fight" role="group" aria-label="Player one attacks and defense">
+        <button type="button" data-action="3">Punch</button>
+        <button type="button" data-action="4">Heavy</button>
+        <button type="button" data-action="5">Special</button>
+        <button type="button" data-action="6">Block</button>
+      </div>
+    </div>
+    <div class="deck">
+      <div class="actions">
+        <button type="button" id="start">Start / Rematch</button>
+        <button type="button" id="pause" disabled>Pause</button>
+      </div>
+      <label class="mode">Mode
+        <select id="mode">
+          <option value="ai">vs Computer</option>
+          <option value="local">2 Players</option>
+        </select>
+      </label>
+      <p id="status" role="status">Choose a mode and start the fight.</p>
+    </div>
+    <details class="controls">
+      <summary>Controls</summary>
+      <div class="bindings">
+        <p><strong>Dillin</strong> <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Seed shot · <kbd>R</kbd> Block</p>
+        <p><strong>Habanero</strong> <kbd>←</kbd> <kbd>→</kbd> Move · <kbd>↑</kbd> Jump · <kbd>J</kbd> Punch · <kbd>K</kbd> Heavy · <kbd>L</kbd> Fireball · <kbd>U</kbd> Block</p>
+        <p><strong>Gamepad</strong> Left stick or D-pad Move · A / Cross Jump · X / Square Punch · Y / Triangle Heavy · B / Circle Special · LB / L1 Block · Menu / Options Start, pause, or rematch</p>
+        <p class="touch-help"><strong>Touch</strong> The on-screen buttons control Dillin. Hold direction or block while pressing another button.</p>
+      </div>
+    </details>
+  </main>
+</body>
+</html>

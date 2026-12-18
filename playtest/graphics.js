@@ -1,0 +1,263 @@
+/* Rendering for the standalone arcade prototype. Simulation lives in game.js. */
+const paintFoodFight = (() => {
+  const W = 960;
+  const H = 540;
+  const GROUND = 426;
+  const palette = ['#d5ef82', '#ff9c6c'];
+  const names = ['DOUBLE-O-DILL', 'HERR HABANERO'];
+
+  function loadArt(filename) {
+    const image = new Image();
+    image.src = 'playtest/' + filename;
+    return image;
+  }
+  const arena = loadArt('arena.webp');
+  const fighters = loadArt('fighters.webp');
+  const walks = [loadArt('dillin-walk.webp'), loadArt('habanero-walk.webp')];
+  const attacks = [loadArt('dillin-attacks.webp'), loadArt('habanero-attacks.webp')];
+  const FRAME_CELL = 320;
+  const FRAME_BASELINE = 297;
+  const FRAME_SCALE = 0.75;
+  const WALK_COLUMNS = 3;
+  const WALK_FRAMES = 6;
+  const WALK_FRAME_DISTANCE = 29;
+  const attackPoses = {
+    light: { row: 0, impactHold: 3, settle: 10 },
+    heavy: { row: 1, impactHold: 6, settle: 17 },
+    special: { row: 2, impactHold: 5, settle: 15 },
+  };
+
+  // Coordinates in the compressed atlas. The stance anchors stay at the hips.
+  const poses = [
+    { left: 0, width: 384, anchor: 184 },
+    { left: 384, width: 384, anchor: 169 },
+    { left: 768, width: 384, anchor: 192 },
+  ];
+  const rows = [
+    { top: 0, height: 375, baseline: 366, scale: .39 * 4 / 3 },
+    { top: 375, height: 393, baseline: 388, scale: .37 * 4 / 3 },
+  ];
+
+  function oval(c, x, y, rx, ry, color, angle = 0) {
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2);
+    c.fillStyle = color;
+    c.fill();
+  }
+
+  function text(c, value, x, y, size, color, align = 'center', family = 'system-ui, sans-serif') {
+    c.font = '850 ' + size + 'px ' + family;
+    c.textAlign = align;
+    c.fillStyle = color;
+    c.fillText(value, x, y);
+  }
+
+  function stage(c, time) {
+    c.fillStyle = '#122824';
+    c.fillRect(0, 0, W, H);
+    if (arena.naturalWidth) c.drawImage(arena, 0, 0, W, H);
+    const shade = c.createLinearGradient(0, 0, 0, H);
+    shade.addColorStop(0, '#030b0ee8');
+    shade.addColorStop(.22, '#030b0e12');
+    shade.addColorStop(.75, '#030b0e00');
+    shade.addColorStop(1, '#030b0e94');
+    c.fillStyle = shade;
+    c.fillRect(0, 0, W, H);
+    for (let i = 0; i < 24; i++) {
+      const x = (i * 179.7 + time * (4 + i % 4)) % W;
+      const y = 356 - (i * 61 + time * (7 + i % 4)) % 248;
+      const alpha = .12 + .16 * Math.sin(time * .9 + i) ** 2;
+      oval(c, x, y, i % 3 ? 1 : 1.6, 1, 'rgba(255,219,145,' + alpha + ')');
+    }
+  }
+
+  function drawAtlasFrame(c, image, f, row, column) {
+    c.save();
+    c.translate(f.x, f.y);
+    c.scale(f.face, 1);
+    if (f.stun > 10) c.filter = 'brightness(1.22)';
+    c.drawImage(image, column * FRAME_CELL, row * FRAME_CELL, FRAME_CELL, FRAME_CELL,
+      -FRAME_CELL / 2 * FRAME_SCALE, -FRAME_BASELINE * FRAME_SCALE,
+      FRAME_CELL * FRAME_SCALE, FRAME_CELL * FRAME_SCALE);
+    c.restore();
+  }
+
+  function heavySweep(c, f, age, duration) {
+    const downward = f.id === 0;
+    const start = downward ? -1.2 : 0.55;
+    const rotation = downward ? 1.7 : -1.85;
+    const progress = (age + 1) / duration;
+    const leading = start + rotation * progress;
+    const trailing = start + rotation * Math.max(0, progress - 0.42);
+    c.save();
+    c.translate(f.x, f.y);
+    c.scale(f.face, 1);
+    c.lineCap = 'round';
+    c.strokeStyle = palette[f.id];
+    c.lineWidth = 7;
+    c.globalAlpha = 0.45 * (1 - age / duration);
+    c.beginPath();
+    c.ellipse(15, downward ? -124 : -133, 84, 65, 0, trailing, leading, !downward);
+    c.stroke();
+    c.restore();
+  }
+
+  function fighter(c, f, time, paused) {
+    const airborne = GROUND - f.y;
+    oval(c, f.x, GROUND + 4, Math.max(26, 61 - airborne * .24), 8, airborne ? '#05090b64' : '#05090bb0');
+    const walk = walks[f.id];
+    if (f.walking && walk.naturalWidth) {
+      // Travel is signed relative to facing so retreating runs the steps in reverse.
+      const phase = Math.floor(f.walkDistance / WALK_FRAME_DISTANCE);
+      const frame = ((phase % WALK_FRAMES) + WALK_FRAMES) % WALK_FRAMES;
+      drawAtlasFrame(c, walk, f, Math.floor(frame / WALK_COLUMNS), frame % WALK_COLUMNS);
+      return;
+    }
+    const attack = attackPoses[f.attack];
+    const sinceImpact = attack ? f.t - FIGHT_ATTACK_IMPACT[f.attack] : 0;
+    const attackArt = attacks[f.id];
+    if (attack && attackArt.naturalWidth && sinceImpact < attack.settle) {
+      const column = sinceImpact < 0 ? 0 : sinceImpact < attack.impactHold ? 1 : 2;
+      if (f.attack === 'heavy' && column === 1) heavySweep(c, f, sinceImpact, attack.impactHold);
+      drawAtlasFrame(c, attackArt, f, attack.row, column);
+      return;
+    }
+    if (!fighters.naturalWidth) return;
+    const t = paused ? 0 : time;
+    const striking = attack && !attackArt.naturalWidth && sinceImpact >= -2 && sinceImpact <= 8;
+    const pose = poses[striking ? 1 : f.block || f.attack || airborne > 24 ? 2 : 0];
+    const { top, height, baseline, scale } = rows[f.id];
+    const recoil = f.stun ? -Math.min(f.stun * .004, .065) : 0;
+    const lunge = striking ? (f.attack === 'heavy' ? 8 : 4) : 0;
+    c.save();
+    c.translate(f.x, f.y);
+    c.scale(f.face, 1);
+    const lean = f.stun ? 0 : f.vx * f.face * .012;
+    c.rotate(recoil + lean + (striking ? .035 : 0));
+    if (f.stun > 10) c.filter = 'brightness(1.22)';
+    const stretch = 1 + Math.sin(t * 4 + f.id) * .009;
+    c.drawImage(fighters, pose.left, top, pose.width, height,
+      -pose.anchor * scale + lunge, -baseline * scale * stretch,
+      pose.width * scale, height * scale * stretch);
+    c.restore();
+  }
+
+  function projectiles(c, shots) {
+    for (const { id, x, y, vx } of shots) {
+      c.save();
+      c.translate(x, y);
+      c.scale(Math.sign(vx), 1);
+      const trail = c.createLinearGradient(-64, 0, 20, 0);
+      trail.addColorStop(0, 'transparent');
+      trail.addColorStop(1, palette[id]);
+      c.beginPath();
+      c.moveTo(-66, 0);
+      c.quadraticCurveTo(10, -30, 23, 0);
+      c.quadraticCurveTo(10, 30, -66, 0);
+      c.fillStyle = trail;
+      c.fill();
+      oval(c, 6, 0, 14, 7, '#fff9cd');
+      oval(c, -10, -5, 10, 2, '#fff9cd', -.17);
+      c.restore();
+    }
+  }
+
+  function particles(c, sparks) {
+    c.save();
+    c.lineCap = 'round';
+    for (const p of sparks) {
+      c.globalAlpha = Math.min(p.life / 10, 1);
+      c.strokeStyle = p.color;
+      c.lineWidth = 1.5 + p.life * .075;
+      c.beginPath();
+      c.moveTo(p.x, p.y);
+      c.lineTo(p.x - p.vx * 2.35, p.y - p.vy * 2.35);
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function barPath(c) {
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(386, 0);
+    c.lineTo(374, 20);
+    c.lineTo(0, 20);
+    c.closePath();
+  }
+
+  function hud(c, state) {
+    const { fighters: players, timer, round } = state;
+    for (const [i, f] of players.entries()) {
+      const edge = i === 0 ? 27 : W - 27;
+      c.save();
+      c.translate(edge, 27);
+      c.scale(i === 0 ? 1 : -1, 1);
+      barPath(c);
+      c.fillStyle = '#221d1cf0';
+      c.fill();
+      c.save();
+      c.clip();
+      const fill = c.createLinearGradient(0, 0, 0, 20);
+      fill.addColorStop(0, palette[i]);
+      fill.addColorStop(1, i ? '#cf4928' : '#728b37');
+      c.fillStyle = fill;
+      c.fillRect(0, 0, 386 * f.hp / 100, 20);
+      c.fillStyle = '#fff9dc63';
+      c.fillRect(0, 0, 386 * f.hp / 100, 3);
+      c.restore();
+      c.lineWidth = 1.5;
+      c.strokeStyle = '#eee7ce65';
+      c.stroke();
+
+      for (let j = 0; j < 2; j++) {
+        const x = 350 - j * 17;
+        c.beginPath();
+        c.moveTo(x, 31);
+        c.lineTo(x + 5, 36);
+        c.lineTo(x, 41);
+        c.lineTo(x - 5, 36);
+        c.closePath();
+        c.fillStyle = j < f.score ? palette[i] : '#131c1d';
+        c.fill();
+        c.stroke();
+      }
+      c.restore();
+      text(c, names[i], edge, 68, 17, palette[i], i === 0 ? 'left' : 'right');
+    }
+    c.fillStyle = '#10191de8';
+    c.strokeStyle = '#e7d7ac90';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.roundRect(435, 18, 90, 57, 5);
+    c.fill();
+    c.stroke();
+    text(c, String(timer).padStart(2, '0'), 480, 54, 35, timer <= 10 ? '#ff9c6c' : '#fff4d6');
+    text(c, 'ROUND ' + round, 480, 68, 10, '#bfc9b7');
+  }
+
+  function banner(c, title, note) {
+    const shade = c.createLinearGradient(0, 0, W, 0);
+    shade.addColorStop(0, '#09101000');
+    shade.addColorStop(.24, '#091010df');
+    shade.addColorStop(.76, '#091010df');
+    shade.addColorStop(1, '#09101000');
+    c.fillStyle = shade;
+    c.fillRect(0, 180, W, 102);
+    const size = title.length > 17 ? 42 : 58;
+    text(c, title, W / 2, note ? 234 : 250, size, '#fff4d6', 'center', 'Impact, Arial Black, sans-serif');
+    if (note) text(c, note, W / 2, 259, 14, '#e1f39d');
+  }
+
+  return function paint(c, state) {
+    const time = performance.now() / 1000;
+    stage(c, time);
+    for (const f of state.fighters) fighter(c, f, time, state.pause);
+    projectiles(c, state.projectiles);
+    particles(c, state.particles);
+    hud(c, state);
+    if (state.pause) banner(c, 'PAUSED');
+    else if (state.run && state.ended) banner(c, state.notice, 'START / REMATCH TO PLAY AGAIN');
+    else if (state.run && state.noticeTicks) banner(c, state.notice);
+  };
+})();
