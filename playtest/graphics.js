@@ -1,18 +1,25 @@
 /* Rendering for the standalone arcade prototype. Simulation lives in game.js. */
-const paintFoodFight = (() => {
+function createFightRenderer({ onReady, onError, onRefresh }) {
   const W = 960;
   const H = 540;
   const GROUND = 426;
   const palette = ['#d5ef82', '#ff9c6c'];
   const names = ['DOUBLE-O-DILL', 'HERR HABANERO'];
 
-  function loadArt(filename) {
+  function loadArt(filename, loaded = onRefresh) {
     const image = new Image();
+    image.onload = loaded;
     image.src = 'playtest/' + filename;
     return image;
   }
+  // The stance sheet doubles as the fallback for all walk and attack poses.
+  const fighters = loadArt('fighters.webp', onReady);
+  let retries = 0;
+  fighters.onerror = () => onError(() => {
+    // WebKit can reuse a failed preload when assigned the same URL.
+    fighters.src = 'playtest/fighters.webp?retry=' + ++retries;
+  });
   const arena = loadArt('arena.webp');
-  const fighters = loadArt('fighters.webp');
   const walks = [loadArt('dillin-walk.webp'), loadArt('habanero-walk.webp')];
   const attacks = [loadArt('dillin-attacks.webp'), loadArt('habanero-attacks.webp')];
   const FRAME_CELL = 320;
@@ -260,4 +267,4 @@ const paintFoodFight = (() => {
     else if (state.run && state.ended) banner(c, state.notice, 'START / REMATCH TO PLAY AGAIN');
     else if (state.run && state.noticeTicks) banner(c, state.notice);
   };
-})();
+}
