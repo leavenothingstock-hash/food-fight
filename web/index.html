@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Double-O-Dill: Food Fight</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game" width="960" height="540"></canvas>
+<div id="touch" style="display:none">
+  <div class="pad">
+    <button data-bit="UP">&#9650;</button><button data-bit="LEFT">&#9664;</button><button data-bit="DOWN">&#9660;</button><button data-bit="RIGHT">&#9654;</button>
+  </div>
+  <div class="acts">
+    <button data-bit="LIGHT">L</button><button data-bit="HEAVY">H</button><button data-bit="SPECIAL">S</button>
+    <button data-bit="BLOCK">B</button><button data-bit="THROW">T</button><button data-bit="SUPER">&#9733;</button>
+  </div>
+</div>
+<noscript>This game needs JavaScript.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

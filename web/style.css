@@ -1,0 +1,10 @@
+html,body{margin:0;height:100%;background:#05030a;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+body{display:flex;align-items:center;justify-content:center}
+#game{display:block;background:#000;image-rendering:auto;box-shadow:0 0 40px rgba(0,0,0,.8)}
+#touch{position:fixed;inset:0;pointer-events:none}
+#touch button{pointer-events:auto;position:absolute;width:62px;height:62px;border-radius:50%;border:3px solid #0a0a0c;background:rgba(255,210,58,.55);color:#16121c;font:900 22px "Arial Black",sans-serif}
+#touch .pad button:nth-child(1){left:70px;bottom:150px}#touch .pad button:nth-child(2){left:12px;bottom:90px}
+#touch .pad button:nth-child(3){left:70px;bottom:30px}#touch .pad button:nth-child(4){left:128px;bottom:90px}
+#touch .acts button:nth-child(1){right:150px;bottom:100px}#touch .acts button:nth-child(2){right:80px;bottom:130px}
+#touch .acts button:nth-child(3){right:12px;bottom:110px}#touch .acts button:nth-child(4){right:150px;bottom:30px}
+#touch .acts button:nth-child(5){right:80px;bottom:55px}#touch .acts button:nth-child(6){right:12px;bottom:35px}
