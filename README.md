@@ -1,0 +1,94 @@
+# Double-O-Dill: Food Fight
+
+A 2D one-on-one arcade fighting game set in the Double-O-Dill universe. It runs in any modern desktop browser with no install and no runtime dependencies.
+
+**Playable now:** Double-O-Dill (balanced spy pickle) vs Herr Habanero (rushdown fire pepper), on two animated stages, with Local Versus, Single Player (4 AI difficulties) and Training modes, super moves, and a finishing move for each fighter.
+
+## Run it
+
+```
+npm start            # serves ./web on http://localhost:8080  (needs Node 20+, nothing to install)
+```
+
+Open the URL, press Enter. Or build one portable file you can double-click:
+
+```
+npm install          # one dev dependency (esbuild), only needed for the build
+npm run build        # writes dist/Double-O-Dill-Food-Fight.html
+npm test             # 40 automated tests (simulation, AI, input)
+```
+
+## Controls (all remappable under Main Menu > Controls, saved in the browser)
+
+| Action | Player 1 keyboard | Player 2 keyboard | Gamepad (standard layout) |
+|---|---|---|---|
+| Move / crouch / jump | W A S D | Arrow keys | D-pad or left stick |
+| Light | J | , | X (button 2) |
+| Heavy | K | . | Y (button 3) |
+| Special | L | / | B (button 1) |
+| Block | U | Right Shift | A or LT |
+| Super | I | Enter | RB or RT |
+| Throw | O | ' | LB |
+
+- Light + Heavy together is also a throw. Throws beat blocking.
+- Specials depend on direction: Special, Down+Special, Forward+Special, Up+Special. Directions are relative to the opponent. See the in-game Move List (Pause > Move List).
+- Blocking: hold Block. Low attacks (sweeps) must be blocked crouching (Block + Down), overheads (like Dill Dive) must be blocked standing.
+- Two controllers: pad 1 drives P1, pad 2 drives P2. In Single Player and Training every device drives your fighter.
+- Menus: arrows or WASD, Enter/Space/J confirm, Esc/Backspace/K back, P pauses. Gamepad: D-pad, A confirm, B back, Start pause.
+- On touch devices an on-screen button overlay appears (basic, P1 only, untested on real devices).
+
+## Game modes
+
+| Mode | Status |
+|---|---|
+| Local Versus | Done |
+| Single Player vs CPU (Easy / Normal / Hard / Nightmare) | Done |
+| Training (dummy: stand, crouch, jump, block, CPU; infinite meter; input display; combo damage readout) | Done |
+| Arcade ladder, Story, Tournament | Menu entries reserved, not built |
+| Online | Not built. The simulation is rollback-ready, see `docs/ARCHITECTURE.md` |
+
+## The fighters
+
+**Double-O-Dill** (HP 1000): Spy Jab, Attache Smash, Martini Sweep, Tuxedo Toss (throw), Seed Shooter, Brine Blast, Dill Dive, Pickle Protocol (damage and speed buff, costs 25 meter). Ultimate: **LICENSE TO DILL**. Finisher: **YOU'VE BEEN PICKLED** (a giant jar).
+
+**Herr Habanero** (HP 960): Capsaicin Cannon, Scoville Surge, Pepper Spray, Inferno Uppercut, burn damage over time. Ultimate: **ONE MILLION SCOVILLE**. Finisher: **SALSA SUPREME** (a blender, "NOW THAT'S WHAT I CALL HOT!"). Both finishers are cartoon comedy, nothing graphic.
+
+Win the final round by a KO and "FINISH HIM!" appears for five seconds. Press Super to trigger your finisher. The CPU triggers its own.
+
+## Project layout
+
+```
+web/                  everything the browser loads
+  index.html, style.css
+  src/main.js         game shell: 60 Hz loop, screen state machine, modes, AI/dummy wiring
+  src/sim/            deterministic simulation (no DOM, no audio, no devices)
+  src/data/           characters, roster, stages: pure data
+  src/input/          keyboard + Gamepad API + touch -> button bitmask, rebinding
+  src/render/         canvas renderer, puppet rig, stages, FX, HUD, finisher cinematics
+  src/audio/          synthesized sound, music sequencer, speech-synth voice lines
+  src/ui/ui.js        all menu screens
+  assets/portraits/   character portrait images (see Art credits)
+tests/                node --test suites
+tools/                serve.mjs (static server), build.mjs (single-file build)
+docs/                 ARCHITECTURE.md, ADDING_CONTENT.md, ROADMAP.md, MASTER_PROMPT.md (original brief)
+```
+
+## Adding a fighter or a stage
+
+See `docs/ADDING_CONTENT.md`. A fighter is one data file plus an art painter, and the character select grid already has 12 slots (10 are locked placeholders).
+
+## What has and has not been tested
+
+Tested by automated tests (`npm test`): the simulation (movement, hit/hurt boxes, blocking rules, throws, knockdowns, combo scaling, projectiles, supers, KO, rounds, timer, finisher window, training mode), determinism and snapshot/restore equality, a 20,000 frame random-input stress run, AI vs AI full matches, AI difficulty ordering, and input mapping (keyboard, simulated gamepads, rebinding, menu edges).
+
+Tested by running the real page in headless Chrome and looking at screenshots: title, main menu, character select, stage select, a Single Player fight, Training, pause and move list, both finisher sequences end to end through the results screen, and the single-file build. No console errors in those runs.
+
+**Not tested:** real gamepad hardware (only simulated pads), real touch devices, Firefox and Safari, sound quality (audio ran without errors but nobody has listened to it), speech-synthesis voices (they depend on the OS), 60 fps on low-end machines, and long play sessions by a human. Treat gameplay balance as untuned.
+
+## Art credits and rights
+
+Fighters and stages are drawn in code (procedural puppet rig), so there are no art files for them. The portraits in `web/assets/portraits/` were copied from the Double-O-Dill repository. That repository notes that no commercial-rights clearance was supplied for those images, so treat them as placeholders until you confirm the rights or replace them.
+
+## License
+
+Not chosen yet. Add one before publishing.
