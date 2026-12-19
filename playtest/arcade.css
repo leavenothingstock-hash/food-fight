@@ -156,3 +156,21 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
   .mode span { display: none; }
   #status { flex: 1; text-align: right; font-size: .72rem; }
 }
+#sound {
+  margin-left: auto;
+  min-width: 6.1rem;
+  min-height: 36px;
+  font-weight: 750;
+  font-size: .82rem;
+  border-radius: 6px;
+}
+#sound[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
+@media (max-width: 565px), (max-height: 460px) {
+  .mission { display: none; }
+  .marquee { gap: 6px; }
+  #sound { padding: 5px; min-width: 5rem; font-size: .75rem; }
+}
+@media (max-width: 375px) {
+  .series { display: none; }
+  #arcade { font-size: .72rem; padding: 2px; }
+}

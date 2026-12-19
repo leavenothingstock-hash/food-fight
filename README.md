@@ -17,9 +17,13 @@ Choose **vs Computer** to fight as Dillin or **2 Players** to play together on o
 
 Press Enter to start or rematch. P or Escape pauses and resumes. On a controller, use Start or Menu. Switching away pauses an active fight until you resume it.
 
+Walking into a rival stops you at contact. Hold toward them and jump to escape a corner. Landing a hit interrupts an attack that's still winding up. Two punches can trade if they connect on the same frame. A simultaneous knockout draws the round.
+
+Choose **Sound off** in the header to turn effects on. The cabinet creates its own short sounds for movement, strikes, guards, projectiles, rounds and the match win. It starts silent on each visit.
+
 The touch controls operate Dillin. Slide your thumb between the arrows to change direction, and use another finger to jump or attack. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller.
 
-Run `node --test tests/prototype.test.mjs tests/combat.test.mjs` to check the illustrated game. These tests cover combat, input replay, simulated controllers and touch events. `npm test` runs both games’ tests.
+Run `node --test tests/prototype.test.mjs tests/combat.test.mjs tests/audio.test.mjs` to check the illustrated game. These tests cover combat, input replay, simulated controllers and touch events. `npm test` runs both games’ tests.
 
 ### Replaying a fight
 
