@@ -211,9 +211,158 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.restore();
   }
 
+  // All signature art is anchored to the current simulation tick. An online
+  // player who misses the windup still sees the right stage of the move.
+  const signature = {
+    blast:    { name: 'BRINE BLAST', row: 2, hold: 7 },
+    uppercut: { name: 'INFERNO UPPERCUT', row: 1, hold: 9 },
+    dive:     { name: 'DILL DIVE', row: 1, hold: 6 },
+    surge:    { name: 'SCOVILLE SURGE', row: 0, hold: 6 },
+  };
+
+  // Pressure wave from the palms, with a crest and spray at its leading edge.
+  function brine(c, age) {
+    const swell = Math.min(1, (age + 5) / 5);
+    c.save();
+    c.globalAlpha = Math.min(1, (12 - age) / 10);
+    c.translate(68, -108);
+    c.scale(.16 + .84 * swell, .22 + .78 * swell);
+    const wash = c.createLinearGradient(0, 0, 110, 0);
+    wash.addColorStop(0, '#77ebba00');
+    wash.addColorStop(.67, '#5afebc88');
+    wash.addColorStop(1, '#cdff76');
+    c.beginPath();
+    c.moveTo(-20, -18);
+    c.quadraticCurveTo(29, -11, 42, -29);
+    c.lineTo(29, -32);
+    c.quadraticCurveTo(63, -20, 86, -53);
+    c.quadraticCurveTo(137, -19, 89, 47);
+    c.quadraticCurveTo(66, 29, 36, 44);
+    c.quadraticCurveTo(62, 17, -20, 14);
+    c.fillStyle = wash;
+    c.fill();
+    c.lineCap = 'round';
+    c.strokeStyle = '#f3ffbf';
+    c.lineWidth = 7;
+    c.beginPath();
+    c.moveTo(55, -67);
+    c.bezierCurveTo(99, -63, 143, 26, 63, 66);
+    c.stroke();
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(22, -7);
+    c.quadraticCurveTo(60, -25, 90, -23);
+    c.moveTo(80, 23);
+    c.quadraticCurveTo(39, 3, 0, 7);
+    c.stroke();
+    for (let i = 0; i < 12; i++) {
+      const a = i * 1.09, r = 52 + i * 4 + (age + 4) * 2.5;
+      oval(c, 58 + r * Math.cos(a) * .7, r * Math.sin(a), 8 - i % 6, 2 + i % 3,
+        i % 2 ? '#84f9df' : '#f2ffb8', a);
+    }
+    c.restore();
+  }
+
+  // A rising column follows Habanero's glove, leaving a hooked line of fire.
+  function inferno(c, age) {
+    c.save();
+    c.translate(0, Math.max(0, -age) * 18);
+    c.globalAlpha = Math.min(1, (13 - age) / 8);
+    const fire = c.createLinearGradient(0, -218, 0, -22);
+    fire.addColorStop(0, '#fff79b');
+    fire.addColorStop(.37, '#ff8b24');
+    fire.addColorStop(.69, '#ff431ad9');
+    fire.addColorStop(1, '#dc132200');
+    c.fillStyle = fire;
+    c.beginPath();
+    c.moveTo(22, -21);
+    c.quadraticCurveTo(95, -83, 45, -182);
+    c.lineTo(62, -162);
+    c.quadraticCurveTo(62, -202, 33, -224);
+    c.quadraticCurveTo(103, -209, 99, -128);
+    c.lineTo(115, -156);
+    c.quadraticCurveTo(120, -59, 22, -21);
+    c.fill();
+    c.fillStyle = '#ffed89';
+    c.beginPath();
+    c.moveTo(75, -69);
+    c.quadraticCurveTo(103, -143, 59, -199);
+    c.quadraticCurveTo(119, -143, 75, -69);
+    c.fill();
+    for (let i = 0; i < 9; i++) {
+      const y = -86 - ((i * 61 + (age + 5) * 6) % 144);
+      oval(c, 75 + i * 5 + Math.sin(i) * 14, y, 2.5, 3 + i % 5, i % 2 ? '#ff622a' : '#ffe594', -.28);
+    }
+    c.restore();
+  }
+
+  // Tapered ribbons run along the dive or across the horizontal rush.
+  function slipstream(c, dive, age) {
+    c.save();
+    c.translate(0, -101);
+    c.rotate(dive ? .72 : .07);
+    c.globalAlpha = Math.min(1, (age + 10) / 5, (10 - age) / 8);
+    const streak = c.createLinearGradient(-202, 0, 78, 0);
+    streak.addColorStop(0, 'transparent');
+    streak.addColorStop(.67, dive ? '#51faa4' : '#ff4d29');
+    streak.addColorStop(1, dive ? '#f0ff79' : '#ffb926');
+    for (let i = -3; i <= 3; i++) {
+      const y = i * 17, start = -185 + ((age + 10) * 9 + i * i * 17) % 70;
+      c.fillStyle = streak;
+      c.beginPath();
+      c.moveTo(start, y * 1.4);
+      c.quadraticCurveTo(-44, y - 9, 74, y * .5);
+      c.lineTo(-70, y + 6);
+      c.fill();
+    }
+    c.lineWidth = 4;
+    c.strokeStyle = dive ? '#e2ff92' : '#ffe896';
+    c.beginPath();
+    c.ellipse(20, 0, 81, 49, 0, -1.68, 1.68);
+    c.stroke();
+    c.restore();
+  }
+
+  function technique(c, f, move) {
+    const age = f.t - FIGHT_ATTACK_IMPACT[f.attack];
+    const dive = f.attack === 'dive', air = dive || f.attack === 'surge';
+    const impact = age >= -2 && age < move.hold;
+    const column = age < -2 ? 0 : impact ? 1 : 2;
+    const atlas = attacks[f.id];
+    c.save();
+    c.translate(f.x, f.y);
+    c.scale(f.face, 1);
+    if (air && age > -10 && age < 10) slipstream(c, dive, age);
+    c.save();
+    if (air && f.y < GROUND) {
+      const turn = Math.min(1, (age + 8) / 6, (14 - age) / 8);
+      c.translate(0, -95);
+      c.rotate(Math.max(0, turn) * (dive ? .54 : .25));
+      c.translate(0, 95);
+    }
+    if (atlas.naturalWidth) {
+      c.drawImage(atlas, column * FRAME_CELL, move.row * FRAME_CELL, FRAME_CELL, FRAME_CELL,
+        -FRAME_CELL / 2 * FRAME_SCALE, -FRAME_BASELINE * FRAME_SCALE,
+        FRAME_CELL * FRAME_SCALE, FRAME_CELL * FRAME_SCALE);
+    } else {
+      const pose = poses[impact ? 1 : 2], row = rows[f.id];
+      c.drawImage(fighters, pose.left, row.top, pose.width, row.height,
+        -pose.anchor * row.scale, -row.baseline * row.scale, pose.width * row.scale, row.height * row.scale);
+    }
+    c.restore();
+    if (age >= -5 && age < 12) {
+      if (f.attack === 'blast') brine(c, age);
+      if (f.attack === 'uppercut') inferno(c, age);
+    }
+    c.restore();
+  }
+
   function fighter(c, f, time, paused) {
     const airborne = GROUND - f.y;
     oval(c, f.x, GROUND + 4, Math.max(26, 61 - airborne * .24), 8, airborne ? '#05090b64' : '#05090bb0');
+    if (signature[f.attack] && fighters.naturalWidth && f.t < FIGHT_ATTACK_IMPACT[f.attack] + 15) {
+      return technique(c, f, signature[f.attack]);
+    }
     if (f.crouch && fighters.naturalWidth) return duck(c, f);
     if (f.attack === 'overhead' && f.t <= FIGHT_ATTACK_IMPACT.overhead + 11 && fighters.naturalWidth) {
       return overhead(c, f);
@@ -299,8 +448,31 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.closePath();
   }
 
+  // Keep the play area clear, even when the fighters jump into a corner.
+  function comboBadge(c, f) {
+    if (!(f.combo >= 2 && f.comboTicks > 0)) return;
+    const scale = 1 + Math.max(0, f.comboTicks - 52) * .013;
+    c.save();
+    c.translate(f.id ? W - 147 : 147, 482);
+    c.scale(scale, scale);
+    c.globalAlpha = Math.min(1, f.comboTicks / 9);
+    c.save();
+    c.transform(1, 0, -.23, 1, 0, 0);
+    c.fillStyle = '#081419eb';
+    c.fillRect(-106, -30, 205, 60);
+    c.fillStyle = palette[f.id];
+    c.fillRect(-106, -30, 74, 60);
+    c.fillRect(-116, -30, 5, 60);
+    c.fillRect(-124, -30, 2, 60);
+    c.restore();
+    text(c, f.combo, -69, 18, f.combo < 10 ? 53 : 39, '#0d1717');
+    text(c, 'HITS', -16, -2, 26, palette[f.id], 'left');
+    text(c, f.comboDamage + ' DMG', -16, 20, 19, '#fff9e1', 'left');
+    c.restore();
+  }
+
   function hud(c, state) {
-    const { fighters: players, timer, round } = state;
+    const { fighters: players, timer, round, training } = state;
     for (const [i, f] of players.entries()) {
       const edge = i === 0 ? 27 : W - 27;
       c.save();
@@ -323,7 +495,7 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
       c.strokeStyle = '#eee7ce65';
       c.stroke();
 
-      for (let j = 0; j < 2; j++) {
+      for (let j = 0; !training && j < 2; j++) {
         const x = 350 - j * 17;
         c.beginPath();
         c.moveTo(x, 31);
@@ -338,13 +510,25 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
       c.restore();
       const align = i === 0 ? 'left' : 'right';
       text(c, names[i], edge, 68, 17, palette[i], align);
-      const cue = f.attack === 'overhead' ? 'OVERHEAD' : f.attack === 'low' ? 'LOW JAB' :
+      if (training) {
+        const trainee = training.seat === i;
+        const x = i ? W - 330 : 330;
+        c.fillStyle = trainee ? palette[i] : '#132125';
+        c.fillRect(x - 46, 51, 92, 23);
+        text(c, trainee ? 'YOU' : 'DUMMY', x, 69, 16, trainee ? '#081418' : '#ffe9cd');
+      }
+      const cue = signature[f.attack]?.name || (f.attack === 'special' ? (i ? 'CAPSAICIN CANNON' : 'SEED SHOT') :
+        training && f.attack === 'light' ? 'PUNCH' : training && f.attack === 'heavy' ? 'HEAVY' :
+        f.attack === 'overhead' ? 'OVERHEAD' : f.attack === 'low' ? 'LOW JAB' :
         f.attack === 'sweep' ? 'SWEEP' : f.block ? (f.crouch ? 'LOW BLOCK' : 'BLOCK') :
-        f.crouch ? 'DUCK' : '';
+        f.crouch ? 'DUCK' : '');
+      comboBadge(c, f);
       if (cue) {
+        c.font = '850 20px system-ui, sans-serif';
+        const width = c.measureText(cue).width + 16;
         c.fillStyle = '#060c0de8';
-        c.fillRect(i === 0 ? edge - 5 : edge - 134, 79, 139, 30);
-        text(c, cue, edge, 101, 20, f.block ? '#a4edff' : '#fff4d6', align);
+        c.fillRect(i ? edge - width + 8 : edge - 8, 79, width, 30);
+        text(c, cue, edge, 101, 20, f.block ? '#a4edff' : signature[f.attack] ? palette[i] : '#fff4d6', align);
       }
     }
     c.fillStyle = '#10191de8';
@@ -354,8 +538,13 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.roundRect(435, 18, 90, 57, 5);
     c.fill();
     c.stroke();
-    text(c, String(timer).padStart(2, '0'), 480, 54, 35, timer <= 10 ? '#ff9c6c' : '#fff4d6');
-    text(c, 'ROUND ' + round, 480, 68, 10, '#bfc9b7');
+    if (training) {
+      text(c, '\u221e', 480, 54, 42, '#fff4d6');
+      text(c, 'TRAINING', 480, 68, 12, '#d5ef82');
+    } else {
+      text(c, String(timer).padStart(2, '0'), 480, 54, 35, timer <= 10 ? '#ff9c6c' : '#fff4d6');
+      text(c, 'ROUND ' + round, 480, 68, 10, '#bfc9b7');
+    }
   }
 
   function banner(c, title, note) {
@@ -374,7 +563,11 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
   return function paint(c, state) {
     const time = performance.now() / 1000;
     stage(c, time);
-    for (const f of state.fighters) fighter(c, f, time, state.pause);
+    // Keep a diving or dashing fighter's hand visible at close quarters.
+    const [a, b] = state.fighters;
+    const above = (a.attack === 'dive' || a.attack === 'surge') && !b.attack;
+    fighter(c, above ? b : a, time, state.pause);
+    fighter(c, above ? a : b, time, state.pause);
     projectiles(c, state.projectiles);
     particles(c, state.particles);
     hud(c, state);

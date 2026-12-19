@@ -10,11 +10,21 @@
     audio = createFightAudio(),
     soundButton = document.querySelector('#sound'),
     playButton = document.querySelector('#play'),
+    trainButton = document.querySelector('#train'),
     modeSelect = document.querySelector('#mode'),
+    trainee = document.querySelector('#trainee'),
+    dummy = document.querySelector('#dummy'),
+    fighterLabel = document.querySelector('.fighter'),
+    rivalLabel = document.querySelector('.opponent'),
+    feedback = document.querySelector('#feedback'),
+    moveName = document.querySelector('#move-name'),
+    damage = document.querySelector('#damage'),
+    best = document.querySelector('#best'),
     difficulty = document.querySelector('#difficulty'),
     difficultyLabel = document.querySelector('.difficulty'),
     input = createFightInput({
-      onStart: () => { if (!run || fight.ended) start(); },
+      onStart: () => { if (!run || fight.ended || mode === 'training') start(); },
+      onReset: () => { if (mode === 'training') start(); },
       onPause: togglePause,
       onBlur: () => { if (!pause) togglePause(); },
     });
@@ -29,6 +39,40 @@
     acc = 0;
   const rnd = (a, b) => a + Math.random() * (b - a);
 
+  const techniques = [
+    { ground: 'blast', air: 'dive', shot: 'Seed shot' },
+    { ground: 'uppercut', air: 'surge', shot: 'Capsaicin Cannon' },
+  ];
+  const moveNames = {
+    light: 'Punch', heavy: 'Heavy', sweep: 'Sweep', low: 'Low jab', overhead: 'Overhead',
+    blast: 'Brine Blast', dive: 'Dill Dive', uppercut: 'Inferno Uppercut', surge: 'Scoville Surge',
+  };
+  const drills = {
+    block: 'Break high guard with Crouch + Heavy.',
+    low: 'Jump, then Punch to beat a low guard.',
+    shoot: 'Hold Crouch to duck under the shot.',
+    jump: 'Jump and strike your rival in the air.',
+  };
+  let practice;
+  function coach() {
+    const { seat, dummy, lastAttack, lastDamage } = fight.training;
+    const { bestCombo } = fight.fighters[seat];
+    const { ground, air, shot } = techniques[seat];
+    if (lastAttack === ground) practice.ground = true;
+    if (lastAttack === air) practice.air = true;
+    practice.best = Math.max(practice.best, bestCombo);
+    const label = lastAttack === 'special' ? shot : moveNames[lastAttack] || 'Ready';
+    if (moveName.textContent !== label) moveName.textContent = label;
+    if (damage.textContent !== String(lastDamage)) damage.textContent = String(lastDamage);
+    if (best.textContent !== String(practice.best)) best.textContent = String(practice.best);
+    const hint = drills[dummy] || (practice.best < 2 ? 'Get close. Tap Punch, then Heavy right away.' :
+      !practice.ground ? 'Get close. Crouch + Special for ' + moveNames[ground] + '.' :
+      !practice.air ? 'Get close. Jump + Special for ' + moveNames[air] + '.' :
+      'All three drills complete! Try a guarding rival.');
+    const text = pause ? 'Paused · Resume to practice.' : hint;
+    if (S.textContent !== text) S.textContent = text;
+  }
+
   function score() {
     const [a, b] = fight.fighters;
     return 'Dillin ' + a.score + ' · ' + (mode === 'ai' ? 'CPU ' : 'Habanero ') + b.score;
@@ -36,7 +80,14 @@
   function start() {
     if (startButton.disabled) return;
     input.clearHeld();
-    fight = createFight(difficulty.value, Math.floor(Math.random() * 0x100000000));
+    if (mode === 'training') {
+      const seat = Number(trainee.value || 0);
+      if (fight.training?.seat !== seat) practice = { best: 0, ground: false, air: false };
+      fight = createTraining(seat, dummy.value || 'idle');
+    } else {
+      fight = createFight(difficulty.value, Math.floor(Math.random() * 0x100000000));
+    }
+    acc = 0;
     audio.start();
     particles.length = 0;
     run = true;
@@ -45,8 +96,9 @@
     startOverlay.hidden = true;
     pauseButton.disabled = false;
     pauseButton.textContent = 'Pause';
-    startButton.textContent = 'Restart';
-    S.textContent = 'First to two rounds wins!';
+    startButton.textContent = fight.training ? 'Reset' : 'Restart';
+    if (fight.training) coach();
+    else S.textContent = 'First to two rounds wins!';
     C.focus({ preventScroll: true });
   }
   function togglePause() {
@@ -56,7 +108,8 @@
     if (pause) audio.silence();
     needsPaint = true;
     pauseButton.textContent = pause ? 'Resume' : 'Pause';
-    S.textContent = (pause ? 'Paused · ' : '') + score();
+    if (fight.training) coach();
+    else S.textContent = (pause ? 'Paused · ' : '') + score();
     if (!pause) C.focus({ preventScroll: true });
   }
   function burst(x, y, color, n = 16) {
@@ -83,9 +136,10 @@
       }
       return;
     }
-    const single = mode === 'ai';
+    const single = mode !== 'local';
     stepFight(fight, input.read(0, single), single ? null : input.read(1, false), burst);
     audio.track(fight);
+    if (fight.training) coach();
     if (fight.roundComplete) {
       const [a, b] = fight.fighters;
       const result = a.hp === b.hp ? 'Draw' : 'Round ' + fight.round;
@@ -109,7 +163,7 @@
     paintFoodFight(c, { ...fight, particles, run, pause });
   }
   function loop(t) {
-    if (input.poll(mode === 'ai')) {
+    if (input.poll(mode !== 'local')) {
       if (!run || fight.ended) start();
       else togglePause();
     }
@@ -150,11 +204,18 @@
   window.addEventListener('pagehide', () => audio.silence());
   startButton.onclick = start;
   pauseButton.onclick = togglePause;
-  modeSelect.onchange = (e) => {
-    mode = e.target.value;
+  function chooseMode(next) {
+    mode = next;
     difficultyLabel.hidden = mode !== 'ai';
+    fighterLabel.hidden = rivalLabel.hidden = feedback.hidden = mode !== 'training';
     start();
+  }
+  modeSelect.onchange = (e) => chooseMode(e.target.value);
+  trainButton.onclick = () => {
+    modeSelect.value = 'training';
+    chooseMode('training');
   };
+  trainee.onchange = dummy.onchange = start;
   difficulty.onchange = () => {
     fight.difficulty = difficulty.value;
     C.focus({ preventScroll: true });
@@ -168,7 +229,7 @@
       refresh();
       playButton.textContent = 'Start fight';
       playButton.onclick = start;
-      playButton.disabled = startButton.disabled = modeSelect.disabled = difficulty.disabled = false;
+      playButton.disabled = trainButton.disabled = startButton.disabled = modeSelect.disabled = difficulty.disabled = false;
     },
     onError(retry) {
       S.textContent = 'Fighters could not load. Check your connection and retry.';

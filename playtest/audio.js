@@ -11,6 +11,14 @@ function createFightAudio() {
     low: [[0, 62, 380, 94, .11, .73], [20, 75, 139, 48, .1]],
     sweep: [[0, 174, 240, 58, .14, .65], [24, 170, 137, 39, .12, .31]],
     overhead: [[0, 105, 910, 164, .14, .68], [54, 124, 240, 44, .16, .5]],
+    // Pop and fizz for the brine wave, a falling whistle for the dive,
+    // then the pepper's rising roar and the short crack of his dash.
+    blast: [[0, 155, 265, 41, .19, .25], [0, 255, 746, 168, .16, .83],
+      [29, 100, 410, 880, .09], [91, 96, 620, 1240, .075]],
+    dive: [[0, 185, 1150, 128, .12, .28], [50, 156, 508, 40, .16, .81]],
+    uppercut: [[0, 275, 99, 330, .18, .43], [4, 225, 284, 970, .12, .66], [46, 191, 105, 67, .1]],
+    surge: [[0, 155, 117, 58, .19], [0, 194, 870, 188, .18, .88], [41, 120, 580, 231, .09, .33]],
+    combo: [[15, 88, 740, 740, .10], [80, 160, 1110, 1110, .09]],
     seed: [[0, 76, 1550, 430, .13], [13, 160, 810, 170, .13, .24]],
     fire: [[0, 215, 130, 48, .19], [0, 290, 560, 150, .20, .86]],
     hit: [[0, 70, 900, 180, .16, .95], [0, 135, 200, 42, .26]],
@@ -97,7 +105,7 @@ function createFightAudio() {
     previous = {
       round: frame.round,
       notice: frame.notice,
-      fighters: frame.fighters.map(({ y, hp, score, attack, t }) => ({ y, hp, score, attack, t })),
+      fighters: frame.fighters.map(({ y, hp, score, attack, t, combo }) => ({ y, hp, score, attack, t, combo })),
     };
     if (!old) return;
     if (old.round !== frame.round) return play('round');
@@ -107,6 +115,7 @@ function createFightAudio() {
       if (f.attack && f.t >= impact && (last.attack !== f.attack || last.t < impact)) {
         play(f.attack === 'special' ? (f.id ? 'fire' : 'seed') : f.attack);
       }
+      if (f.combo >= 2 && f.combo > last.combo) play('combo');
       if (f.hp < last.hp) play(f.block ? 'guard' : last.hp - f.hp > 10 ? 'crush' : 'hit');
       else if (f.y < 426 && last.y === 426 && !f.stun) play('jump');
       else if (f.y === 426 && last.y < 426) play('land');

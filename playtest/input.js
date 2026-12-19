@@ -1,5 +1,5 @@
 /* Combine keyboard, touch and standard gamepads for the arcade prototype. */
-function createFightInput({ onStart, onPause, onBlur }) {
+function createFightInput({ onStart, onPause, onBlur, onReset }) {
   const keyboard = [
     ['KeyA', 'KeyD', 'KeyW', 'KeyF', 'KeyG', 'KeyH', 'KeyR', 'KeyS'],
     ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'ArrowDown'],
@@ -18,8 +18,8 @@ function createFightInput({ onStart, onPause, onBlur }) {
     if (action < 2 || action > 5) return;
     taps[player].add(action);
     // A thumb or key may release Down and its attack in the same frame.
-    // Preserve this one low attack, never a crouch by itself.
-    if ((action === 3 || action === 4) && (down || keys.has(keyboard[player][7]) ||
+    // Retain Down for a low strike or signature move, never by itself.
+    if (action >= 3 && (down || keys.has(keyboard[player][7]) ||
         (player === 0 && [...touches.values()].some(button => button.dataset.action === '7')))) {
       taps[player].add(7);
     }
@@ -27,7 +27,7 @@ function createFightInput({ onStart, onPause, onBlur }) {
   function clearTaps() { taps.forEach((set) => set.clear()); }
   const slots = [null, null];
   const padPresses = [0, 0];
-  let menuDown = false;
+  let menuDown = false, resetDown = false;
 
   function releaseTouch(pointerId) {
     const button = touches.get(pointerId);
@@ -125,6 +125,9 @@ function createFightInput({ onStart, onPause, onBlur }) {
       }
       padPresses[slot] = down;
     }
+    const reset = slots.some((pad) => pad?.buttons[8]?.pressed);
+    if (reset && !resetDown) onReset?.();
+    resetDown = reset;
     const pressed = slots.some((pad) => pad?.buttons[9]?.pressed);
     const newPress = pressed && !menuDown;
     menuDown = pressed;

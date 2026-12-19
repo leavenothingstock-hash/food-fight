@@ -5,9 +5,9 @@ import { runInNewContext } from 'node:vm';
 
 // Load the same classic script as the offline game, with no DOM, clock or RNG.
 const source = readFileSync(new URL('../playtest/combat.js', import.meta.url), 'utf8');
-const { createFight, stepFight } = runInNewContext(
+const { createFight, stepFight, createTraining, fightAttack } = runInNewContext(
   'Date = undefined; Math.random = () => { throw Error("random combat"); };\n' +
-  source + '\n({createFight, stepFight});',
+  source + '\n({createFight, stepFight, createTraining, fightAttack});',
 );
 const LEFT = 1, RIGHT = 2, JUMP = 4, PUNCH = 8, HEAVY = 16, SPECIAL = 32, BLOCK = 64, DOWN = 128;
 const actions = mask => Array.from({ length: 8 }, (_, bit) => (mask >> bit) & 1);
@@ -433,5 +433,179 @@ test('difficulty changes timing and tactics without increasing damage or health'
     fight.fighters[0].x = 655;
     advance(fight, 14, 0, HEAVY);
     assert.equal(fight.fighters[0].hp, 87);
+  }
+});
+
+test('each fighter has two distinct techniques with guard counters and replayable movement', () => {
+  for (const [id, mask, move, impact, damage, lowGuard] of [
+    [0, DOWN | SPECIAL, 'blast', 12, 12, true],
+    [1, DOWN | SPECIAL, 'uppercut', 10, 15, false],
+    [0, JUMP | SPECIAL, 'dive', 12, 14, false],
+    [1, JUMP | SPECIAL, 'surge', 10, 12, false],
+  ]) {
+    for (const dummy of ['idle', 'block', 'low']) {
+      const state = createTraining(id, dummy);
+      const self = state.fighters[id], rival = state.fighters[1 - id];
+      const blocked = dummy === 'block' || (dummy === 'low' && lowGuard);
+      assert.equal(fightAttack(id, false, SPECIAL), 'special');
+      assert.equal(fightAttack(id, !!(mask & JUMP), actions(mask)), move);
+      stepFight(state, mask, null);
+      assert.equal(self.attack, move);
+      advance(state, impact - 2);
+      assert.equal(rival.hp, 100);
+      const copy = JSON.parse(JSON.stringify(state));
+      stepFight(state);
+      stepFight(copy);
+      assert.deepEqual(structuredClone(state), copy);
+      assert.equal(state.training.lastAttack, move);
+      assert.equal(self.combo, blocked ? 0 : 1);
+      assert.equal(rival.hp, 100 - (blocked ? Math.ceil(damage / 5) : damage));
+      assert.equal(rival.block, blocked);
+      if (move === 'blast' && !blocked) assert.ok(rival.vx > 8);
+      if (move === 'uppercut' && !blocked) assert.ok(rival.vy < -8);
+      assert.equal(state.projectiles.length, 0);
+    }
+  }
+});
+
+test('aerial attacks close distance, stop at contact and can be intercepted', () => {
+  for (const id of [0,1]) {
+    for (const delay of [0, 7, 16, 30]) {
+      const state = createTraining(id);
+      state.fighters[0].x = 360;
+      state.fighters[1].x = 550;
+      const rival = state.fighters[1 - id], anchor = rival.x;
+      advance(state, delay, JUMP);
+      stepFight(state, delay ? SPECIAL : JUMP | SPECIAL);
+      advance(state, id ? 9 : 11);
+      assert.ok(rival.hp < 100);
+      assert.equal(rival.x, anchor);
+      assert.ok(state.fighters[1].x - state.fighters[0].x >= 75);
+    }
+  }
+  const air = createTraining(1, 'jump');
+  stepFight(air, DOWN | SPECIAL);
+  advance(air, 9);
+  assert.ok(air.fighters[0].y < 340);
+  assert.equal(air.fighters[0].hp, 85);
+  const miss = createTraining(0, 'jump');
+  stepFight(miss, DOWN | SPECIAL);
+  advance(miss, 11);
+  assert.equal(miss.fighters[1].hp, 100);
+});
+
+test('a fresh heavy or crouch special after a close jab links through real hitstun', () => {
+  for (const id of [0, 1]) {
+    for (const delay of [1, 5, 9, 15]) {
+      for (const follow of [HEAVY, DOWN | SPECIAL]) {
+        const state = createTraining(id);
+        const f = state.fighters[id];
+        advance(state, delay, PUNCH);
+        stepFight(state, follow);
+        if (delay < 6) advance(state, 5 - delay); // The jab has to land first.
+        state.training.dummy = 'block'; // Guard as soon as hitstun allows.
+        const snapshot = structuredClone(state);
+        advance(state, 30);
+        advance(snapshot, 30);
+        assert.deepEqual(structuredClone(state), snapshot);
+        const damage = 7 + (follow === HEAVY ? 13 : id ? 15 : 12);
+        assert.equal(f.combo, 2);
+        assert.equal(f.comboDamage, damage);
+        assert.equal(state.training.totalDamage, damage);
+        assert.equal(state.training.lastDamage, damage - 7);
+        advance(state, f.comboTicks);
+        assert.equal(f.combo + f.comboDamage, 0);
+        assert.equal(f.bestCombo, 2);
+      }
+    }
+  }
+});
+
+test('blocking, missing, holding and hitting after recovery never earn a jab link', () => {
+  for (const dummy of ['idle', 'block', 'low', 'shoot']) {
+    const state = createTraining(0, dummy);
+    const player = state.fighters[0];
+    const blocked = dummy === 'block' || dummy === 'low';
+    advance(state, 10, PUNCH);
+    if (dummy !== 'idle') stepFight(state, HEAVY);
+    advance(state, 14);
+    assert.equal(player.attack, 'light');
+    assert.equal(player.combo, dummy === 'idle' ? 1 : 0);
+    if (blocked) assert.equal(state.training.lastDamage, 2);
+    if (dummy === 'idle') {
+      advance(state, 12);
+      advance(state, 13, HEAVY);
+      assert.equal(player.combo, 1);
+      assert.equal(player.comboDamage, 13);
+    }
+    advance(state, 300, PUNCH | HEAVY);
+    assert.ok(player.bestCombo <= 1);
+  }
+});
+
+test('training restores health, resets on knockout and never awards points or times out', () => {
+  for (const id of [0, 1]) {
+    const state = createTraining(id);
+    const [me, target] = [state.fighters[id], state.fighters[1 - id]];
+    advance(state, 13, HEAVY);
+    assert.equal(target.hp, 87);
+    advance(state, 120);
+    assert.equal(target.hp, 100);
+    target.hp = 4;
+    advance(state, 13, HEAVY);
+    assert.equal(target.hp, 0);
+    assert.equal(state.training.totalDamage, 17);
+    advance(state, 30);
+    assert.equal(target.hp, 100);
+    assert.equal(Math.abs(me.x - target.x), 90);
+    assert.equal(me.bestCombo, 1);
+    assert.equal(state.training.lastAttack, 'heavy');
+    state.training.dummy = 'shoot';
+    advance(state, 60 * 120, 0, null);
+    assert.equal(state.ended, false);
+    assert.equal(state.timer, 99);
+    assert.equal(state.round, 1);
+    assert.equal(me.score + target.score, 0);
+    assert.equal(state.training.totalDamage, 17);
+  }
+});
+
+test('a resumed pre-combo fight counts future hits even when the saved opponent was already stunned', () => {
+  const state = createFight();
+  advance(state, 80 + 55, RIGHT, LEFT);
+  advance(state, 6, PUNCH);
+  const [a, b] = state.fighters;
+  for (const fighter of [a, b]) {
+    for (const key of ['combo', 'comboDamage', 'comboTicks', 'bestCombo', 'connected', 'follow', 'heldAttack']) {
+      delete fighter[key];
+    }
+  }
+  state.projectiles.push({ id: 0, x: b.x - 8, vx: 8, y: 321, life: 1 });
+  stepFight(state);
+  assert.equal(a.combo, 1);
+  assert.equal(a.comboDamage, 10);
+  assert.equal(a.bestCombo, 1);
+  assert.equal(b.bestCombo, 0);
+  assert.deepEqual(structuredClone(state), JSON.parse(JSON.stringify(state)));
+});
+
+test('a trade breaks jab follow-ups, while a shot and jab hitting the same defender count together', () => {
+  const state = createFight();
+  advance(state, 80 + 55, RIGHT, LEFT);
+  const [a, b] = state.fighters;
+  advance(state, 5, PUNCH, PUNCH);
+  const oneSided = structuredClone(state);
+  oneSided.fighters[1].attack = '';
+  oneSided.projectiles.push({ id: 0, x: b.x - 8, vx: 8, y: 321, life: 1 });
+  stepFight(oneSided);
+  assert.equal(oneSided.fighters[0].combo, 2);
+  assert.equal(oneSided.fighters[0].comboDamage, 17);
+  stepFight(state, HEAVY, HEAVY);
+  advance(state, 30);
+  for (const f of [a,b]) {
+    assert.equal(f.hp, 93);
+    assert.equal(f.connected, false);
+    assert.equal(f.follow, '');
+    assert.equal(f.combo, 1);
   }
 });

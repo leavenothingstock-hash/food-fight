@@ -30,7 +30,10 @@
         <canvas id="g" width="960" height="540" tabindex="-1" aria-label="Double-O-Dill versus Herr Habanero" aria-describedby="status"></canvas>
         <div class="starting" id="starting">
           <p class="matchup"><span>Double-O-Dill</span> <b>VS</b> <span>Herr Habanero</span></p>
-          <button type="button" id="play" disabled>Loading…</button>
+          <div class="launch">
+            <button type="button" id="play" disabled>Loading…</button>
+            <button type="button" id="train" disabled>Training</button>
+          </div>
         </div>
       </section>
       <div class="touch-pad touch-move" role="group" aria-label="Player one movement">
@@ -55,6 +58,7 @@
         <select id="mode" aria-label="Mode" disabled>
           <option value="ai">vs Computer</option>
           <option value="local">2 Players</option>
+          <option value="training">Training</option>
         </select>
       </label>
       <label class="mode difficulty"><span>Difficulty</span>
@@ -64,6 +68,26 @@
           <option value="hard">Hard</option>
         </select>
       </label>
+      <label class="mode fighter" hidden><span>You</span>
+        <select id="trainee" aria-label="Your fighter">
+          <option value="0">Dillin</option>
+          <option value="1">Habanero</option>
+        </select>
+      </label>
+      <label class="mode opponent" hidden><span>Rival</span>
+        <select id="dummy" aria-label="Training rival">
+          <option value="idle">Stand</option>
+          <option value="block">Guard high</option>
+          <option value="low">Guard low</option>
+          <option value="shoot">Shoot</option>
+          <option value="jump">Jump</option>
+        </select>
+      </label>
+      <div id="feedback" hidden>
+        <span id="move-name">Ready</span>
+        <span>Last hit <b id="damage">0</b></span>
+        <span>Best <b id="best">0</b></span>
+      </div>
       <p id="status" role="status">First to two rounds wins!</p>
     </div>
     <p class="quick-keys">
@@ -73,13 +97,17 @@
       <summary>Controls &amp; moves</summary>
       <div class="bindings">
         <p><kbd>Enter</kbd> Start or rematch · <kbd>P</kbd> Pause or resume · First to two rounds wins.</p>
+        <p><strong>Training</strong> Choose either fighter and a rival action. Use the first keyboard layout, touch or your controller. Practice without a timer. Reset with Enter or the controller View button.</p>
+        <p><strong>Combo</strong> Get close. Tap Punch, then Heavy within a quarter second. The counter shows hits and damage. A block breaks your streak.</p>
+        <p><strong>Dillin</strong> Crouch + Special for Brine Blast. Jump, then Special for Dill Dive.</p>
+        <p><strong>Habanero</strong> Crouch + Special for Inferno Uppercut. Jump, then Special for Scoville Surge.</p>
         <p><strong>Crouch</strong> Hold down to duck shots. Add Punch for a low jab or Heavy for a sweep. Both beat a standing block.</p>
         <p><strong>Block low</strong> Hold down and Block against low attacks. Jump and use Punch or Heavy to hit over a low block. Stand and Block to stop that strike.</p>
         <p><strong>Cornered?</strong> Hold toward your rival and jump to clear them. Only attacks can push them back.</p>
         <p><strong>Dillin</strong> <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>S</kbd> Crouch · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Seed shot · <kbd>R</kbd> Block</p>
-        <p><strong>Habanero</strong> <kbd>←</kbd> <kbd>→</kbd> Move · <kbd>↓</kbd> Crouch · <kbd>↑</kbd> Jump · <kbd>J</kbd> Punch · <kbd>K</kbd> Heavy · <kbd>L</kbd> Fireball · <kbd>U</kbd> Block</p>
+        <p><strong>Habanero</strong> <kbd>←</kbd> <kbd>→</kbd> Move · <kbd>↓</kbd> Crouch · <kbd>↑</kbd> Jump · <kbd>J</kbd> Punch · <kbd>K</kbd> Heavy · <kbd>L</kbd> Capsaicin Cannon · <kbd>U</kbd> Block</p>
         <p><strong>Gamepad</strong> Left stick or D-pad Move, down to crouch · A / Cross Jump · X / Square Punch · Y / Triangle Heavy · B / Circle Special · LB / L1 Block · Menu / Options Start, pause, or rematch</p>
-        <p class="touch-help"><strong>Touch</strong> The buttons control Dillin. Hold a direction and tap Jump, or slide between an arrow and Crouch to duck. For local two player fights, use a keyboard or second controller for Habanero.</p>
+        <p class="touch-help"><strong>Touch</strong> The buttons control Dillin or your chosen training fighter. Hold a direction and tap Jump, or slide between an arrow and Crouch to duck. For local two player fights, use a keyboard or second controller for Habanero.</p>
       </div>
     </details>
   </main>
