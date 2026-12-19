@@ -19,7 +19,11 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     // WebKit can reuse a failed preload when assigned the same URL.
     fighters.src = 'playtest/fighters.webp?retry=' + ++retries;
   });
-  const arena = loadArt('arena.webp');
+  // Alternate art is optional. Keep the facility available until the new
+  // backdrop decodes, including on a frozen or paused frame.
+  const facility = loadArt('arena.webp');
+  const backdrops = { hq: null, dam: null };
+  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const walks = [loadArt('dillin-walk.webp'), loadArt('habanero-walk.webp')];
   const attacks = [loadArt('dillin-attacks.webp'), loadArt('habanero-attacks.webp')];
   const FRAME_CELL = 320;
@@ -59,23 +63,41 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.fillText(value, x, y);
   }
 
-  function stage(c, time) {
+  function stage(c, time, arena) {
+    let image = facility;
+    if (arena === 'hq' || arena === 'dam') {
+      const alternate = backdrops[arena] ||= loadArt(arena + '.webp');
+      if (alternate.naturalWidth) image = alternate;
+    }
     c.fillStyle = '#122824';
     c.fillRect(0, 0, W, H);
-    if (arena.naturalWidth) c.drawImage(arena, 0, 0, W, H);
+    if (image.naturalWidth) c.drawImage(image, 0, 0, W, H);
     const shade = c.createLinearGradient(0, 0, 0, H);
     shade.addColorStop(0, '#030b0ee8');
-    shade.addColorStop(.22, '#030b0e12');
+    shade.addColorStop(.15, '#030b0e80');
+    shade.addColorStop(.29, '#030b0e0a');
     shade.addColorStop(.75, '#030b0e00');
     shade.addColorStop(1, '#030b0e94');
     c.fillStyle = shade;
     c.fillRect(0, 0, W, H);
-    for (let i = 0; i < 24; i++) {
-      const x = (i * 179.7 + time * (4 + i % 4)) % W;
-      const y = 356 - (i * 61 + time * (7 + i % 4)) % 248;
-      const alpha = .12 + .16 * Math.sin(time * .9 + i) ** 2;
-      oval(c, x, y, i % 3 ? 1 : 1.6, 1, 'rgba(255,219,145,' + alpha + ')');
+    if (reduced?.matches) return;
+    const snow = image !== facility && arena === 'dam';
+    const embers = image !== facility && arena === 'hq';
+    c.save();
+    for (let i = 0; i < (snow ? 52 : 24); i++) {
+      const depth = 1 + i % 4;
+      c.globalAlpha = .15 + (snow || embers ? .53 : .16) * Math.sin(time * .9 + i) ** 2;
+      if (snow) {
+        const x = (i * 179.7 + time * (11 + depth * 5) + 6 * Math.sin(time + i)) % W;
+        const y = (i * 61 + time * (19 + depth * 5)) % GROUND;
+        oval(c, x, y, .8 + depth * .32, .8 + depth * .4, '#ebfcff', -.5);
+      } else {
+        const x = (i * 179.7 + time * (3 + depth)) % W;
+        const y = 374 - (i * 61 + time * (6 + depth) * (embers ? 4 : 1)) % 282;
+        oval(c, x, y, i % 3 ? 1 : 1.6, embers ? 3.5 : 1, embers ? '#ff8d30' : '#ffdb91', .22);
+      }
     }
+    c.restore();
   }
 
   function drawAtlasFrame(c, image, f, row, column) {
@@ -323,6 +345,198 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.restore();
   }
 
+  // Ultimate visuals follow the same phase clocks and reach as combat.
+  // Effects beyond the hands sit behind both fighters so guards stay visible.
+  function sight(c, t, phase, range) {
+    const age = t - phase.t;
+    const charge = Math.min(1, t / phase.t);
+    if (age > 8) return;
+    const r = 72 - charge * 35 + Math.max(0, age) * 2;
+    c.save();
+    c.globalAlpha = Math.min(1, t / 5, (9 - age) / 6);
+    c.translate(0, -108);
+    c.strokeStyle = age < 0 ? '#9ee8a3' : '#e3ff7c';
+    c.lineWidth = age < 0 ? 1 : 5;
+    c.beginPath();
+    c.moveTo(58, 0);
+    c.lineTo(age < 0 ? range : phase.reach, 0);
+    c.stroke();
+    c.translate(range, 0);
+    c.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      c.rotate(Math.PI / 2);
+      c.beginPath();
+      c.arc(0, 0, r, .22, 1.35);
+      c.moveTo(r - 9, 0);
+      c.lineTo(r + 10, 0);
+      c.stroke();
+    }
+    oval(c, 0, 0, 5, 5, '#f6ff88');
+    c.restore();
+  }
+
+  function volley(c, age, reach) {
+    if (age < -6 || age >= 9) return;
+    c.save();
+    c.translate(0, -109);
+    c.globalAlpha = Math.min(1, (9 - age) / 4);
+    for (let j = -2; j <= 2; j++) {
+      const travel = Math.min(1, Math.max(0, (age + 7 - Math.abs(j)) / 6));
+      const x = 65 + (reach - 65) * travel;
+      const y = j * (6 + travel * 18);
+      const trail = c.createLinearGradient(65, 0, x + 1, 0);
+      trail.addColorStop(0, '#a0ff7900');
+      trail.addColorStop(.7, '#9eee55b0');
+      trail.addColorStop(1, '#f7ffc1');
+      c.fillStyle = trail;
+      c.beginPath();
+      c.moveTo(65, j * 5);
+      c.lineTo(x, y - 5);
+      c.lineTo(x, y + 5);
+      c.fill();
+      oval(c, x, y, 15, 7, '#fafcca', j * .073);
+      oval(c, x + 3, y + 2, 8, 2, '#aecc64', j * .073);
+    }
+    c.restore();
+  }
+
+  function brineJet(c, age, reach) {
+    if (age < -6 || age >= 17) return;
+    const pressure = Math.min(1, (age + 7) / 7, (17 - age) / 12);
+    const width = 150 + (reach - 150) * Math.min(1, (age + 7) / 7);
+    c.save();
+    c.globalAlpha = Math.min(1, (17 - age) / 10);
+    c.translate(0, -110);
+    c.scale(1, pressure);
+    const wave = c.createLinearGradient(0, -58, 0, 62);
+    wave.addColorStop(0, '#e4ff8b');
+    wave.addColorStop(.45, '#68f5c3');
+    wave.addColorStop(1, '#00ae91b0');
+    c.fillStyle = wave;
+    c.beginPath();
+    c.moveTo(52, -8);
+    c.quadraticCurveTo(width * .65, -20, width - 39, -62);
+    c.quadraticCurveTo(width + 34, 0, width - 46, 66);
+    c.quadraticCurveTo(width * .73, 26, 52, 8);
+    c.fill();
+    c.lineCap = 'round';
+    c.lineWidth = 5;
+    c.strokeStyle = '#edffda';
+    for (let i = -1; i <= 1; i++) {
+      const wobble = 19 * Math.sin(age * .4 + i);
+      c.beginPath();
+      c.moveTo(66, i * 5);
+      c.bezierCurveTo(width * .35, i * 12 + wobble, width * .67, i * 34 - wobble, width - 24, i * 36);
+      c.stroke();
+    }
+    if (!reduced?.matches) for (let i = 0; i < 26; i++) {
+      const k = ((age + 7) * 31 + i * 97) % width / width;
+      const y = (i % 2 ? 1 : -1) * (8 + k * (38 + i % 7 * 7));
+      oval(c, 66 + k * (width - 60), y, 4 + i % 6, 2 + i % 3, '#e3ffbc', y * .004);
+    }
+    c.restore();
+  }
+
+  // Eruptions spread away from Habanero. Each pulse fans the next one
+  // higher, and the bright cores withdraw during the recovery window.
+  function firestorm(c, t, phases) {
+    const phase = t < phases[1].t - 5 ? 0 : t < phases[2].t - 5 ? 1 : 2;
+    const { t: impact, reach } = phases[phase];
+    const age = t - impact;
+    if (age < -7 || age >= 20) return;
+    c.save();
+    c.globalAlpha = Math.min(1, (age + 8) / 6 + phase, (20 - age) / 14);
+    const blaze = c.createLinearGradient(0, 0, 0, -230);
+    blaze.addColorStop(0, '#eb311853');
+    blaze.addColorStop(.34, '#fc3918e8');
+    blaze.addColorStop(.72, '#ff8816');
+    blaze.addColorStop(1, '#ffd365');
+    const count = 9;
+    for (let i = 0; i < count; i++) {
+      const x = i / (count - 1);
+      const life = Math.min(1, (age + 8 - x * 4) / 4 + (phase ? .6 : 0), (20 - age) / 16);
+      if (life <= 0) continue;
+      const h = (137 + phase * 36 + 36 * Math.sin(i * 3.9 + age * .32) + x * 20) * life;
+      const gust = 22 * Math.cos(t * .27 + i) + 15;
+      c.save();
+      c.translate(52 + x * (reach - 84), -4);
+      c.beginPath();
+      c.moveTo(-40, 0);
+      c.quadraticCurveTo(-54, -h * .46, -28, -h * .68);
+      c.lineTo(-24, -h * .5);
+      c.bezierCurveTo(18, -h * .77, -29, -h * .82, gust, -h);
+      c.quadraticCurveTo(gust - 16, -h * .84, 23, -h * .5);
+      c.lineTo(38, -h * .63);
+      c.quadraticCurveTo(20, -h * .26, 42, 0);
+      c.fillStyle = blaze;
+      c.fill();
+      c.beginPath();
+      c.moveTo(-29, 0);
+      c.quadraticCurveTo(14, -h * .27, gust * .3, -h * .63);
+      c.quadraticCurveTo(35, -h * .32, 18, 0);
+      c.fillStyle = '#ffe476';
+      c.fill();
+      c.restore();
+    }
+    if (!reduced?.matches) for (let i = 0; i < 25; i++) {
+      const y = (t * 6 + i * 73) % 245;
+      oval(c, 62 + (i * 141 + t * 2) % (reach - 58), -22 - y, 2, 3 + i % 6,
+        i % 2 ? '#ffd747' : '#ff7625', .35);
+    }
+    c.restore();
+  }
+
+  function ultimateField(c, f, rival) {
+    const move = FIGHT_ULTIMATES[f.attack];
+    if (!move) return;
+    const phases = move.phases;
+    c.save();
+    c.translate(f.x, f.y);
+    c.scale(f.face, 1);
+    if (f.attack === 'license') {
+      const range = Math.max(76, Math.min(phases[0].reach, (rival.x - f.x) * f.face));
+      sight(c, f.t, phases[0], range);
+      volley(c, f.t - phases[1].t, phases[1].reach);
+      brineJet(c, f.t - phases[2].t, phases[2].reach);
+    } else firestorm(c, f.t, phases);
+    c.restore();
+  }
+
+  function ultimatePose(c, f, move) {
+    const [first, second, last] = move.phases;
+    const art = attacks[f.id];
+    const phase = f.t < first.t - 3 ? 0 : f.t < second.t - 3 ? 1 :
+      f.t < last.t - 3 ? 2 : f.t < last.t + 11 ? 3 : 4;
+    // Use the painted windup, jab, open palms and follow-through in turn.
+    const row = phase === 1 ? 0 : phase === 2 && f.id ? 1 : 2;
+    const col = phase === 0 ? 0 : phase === 4 ? 2 : 1;
+    drawAtlasFrame(c, art, f, row, col);
+    if (phase === 4) return;
+    const charge = Math.min(1, f.t / first.t);
+    const color = f.id ? '#ff661c' : '#9afb5a';
+    c.save();
+    c.translate(f.x, f.y);
+    c.scale(f.face, 1);
+    if (phase === 0) c.translate(34, -113);
+    else if (phase === 1) c.translate(f.id ? 73 : 89, f.id ? -111 : -123);
+    else if (phase === 2 && f.id) c.translate(37, -173);
+    else c.translate(76, -116);
+    const r = 8 + 13 * charge;
+    oval(c, 0, 0, r * 1.24, r * 1.24, f.id ? '#fe430e68' : '#7ad42268');
+    oval(c, 0, 0, r * .78, r * .78, color);
+    oval(c, 0, 0, r * .49, r * .49, '#fffada');
+    c.strokeStyle = f.id ? '#ffd467' : '#e7ff9e';
+    c.lineWidth = 3;
+    if (!reduced?.matches) c.rotate(f.t * .14);
+    for (let i = 0; i < 3; i++) {
+      c.rotate(Math.PI * 2 / 3);
+      c.beginPath();
+      c.arc(0, 0, r * 1.42, 0, 1.4);
+      c.stroke();
+    }
+    c.restore();
+  }
+
   function technique(c, f, move) {
     const age = f.t - FIGHT_ATTACK_IMPACT[f.attack];
     const dive = f.attack === 'dive', air = dive || f.attack === 'surge';
@@ -360,6 +574,10 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
   function fighter(c, f, time, paused) {
     const airborne = GROUND - f.y;
     oval(c, f.x, GROUND + 4, Math.max(26, 61 - airborne * .24), 8, airborne ? '#05090b64' : '#05090bb0');
+    const ultimate = FIGHT_ULTIMATES[f.attack];
+    if (ultimate && attacks[f.id].naturalWidth && f.t < ultimate.phases[2].t + 23) {
+      return ultimatePose(c, f, ultimate);
+    }
     if (signature[f.attack] && fighters.naturalWidth && f.t < FIGHT_ATTACK_IMPACT[f.attack] + 15) {
       return technique(c, f, signature[f.attack]);
     }
@@ -471,12 +689,41 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.restore();
   }
 
+  // A separate track stays readable as health falls. The notches mark
+  // tenths; the label and bright full bar also signal readiness by shape.
+  function power(c, f, edge, state) {
+    const amount = Math.max(0, Math.min(100, f.meter || 0));
+    const full = amount === 100;
+    const ready = full && state.run && !state.delay && !state.pause && !state.ended &&
+      f.y === GROUND && !f.stun && !f.attack && !f.cd && !f.block;
+    const color = full ? '#ffe66d' : palette[f.id];
+    c.save();
+    c.translate(edge, 39);
+    c.scale(f.id ? -1 : 1, 1);
+    c.fillStyle = ready ? color : '#071016ee';
+    c.fillRect(0, 0, 102, 20);
+    c.transform(1, 0, -.52, 1, 115, 3);
+    c.fillStyle = '#071016ed';
+    c.fillRect(-2, -2, 262, 18);
+    c.fillStyle = '#526267';
+    c.fillRect(0, 0, 258, 14);
+    c.fillStyle = color;
+    c.fillRect(0, 0, amount * 2.58, 14);
+    c.fillStyle = '#ffffff5e';
+    c.fillRect(0, 0, amount * 2.58, 3);
+    c.fillStyle = '#071016';
+    for (let i = 1; i < 10; i++) c.fillRect(i * 26 - 2, 0, 2, 14);
+    c.restore();
+    const label = ready ? 'ULT READY' : full ? 'ULT FULL' : 'POWER ' + amount;
+    text(c, label, edge + (f.id ? -51 : 51), 55, 16, ready ? '#151c1c' : '#fff9df');
+  }
+
   function hud(c, state) {
     const { fighters: players, timer, round, training } = state;
     for (const [i, f] of players.entries()) {
       const edge = i === 0 ? 27 : W - 27;
       c.save();
-      c.translate(edge, 27);
+      c.translate(edge, 14);
       c.scale(i === 0 ? 1 : -1, 1);
       barPath(c);
       c.fillStyle = '#221d1cf0';
@@ -498,10 +745,10 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
       for (let j = 0; !training && j < 2; j++) {
         const x = 350 - j * 17;
         c.beginPath();
-        c.moveTo(x, 31);
-        c.lineTo(x + 5, 36);
-        c.lineTo(x, 41);
-        c.lineTo(x - 5, 36);
+        c.moveTo(x, 49);
+        c.lineTo(x + 5, 55);
+        c.lineTo(x, 61);
+        c.lineTo(x - 5, 55);
         c.closePath();
         c.fillStyle = j < f.score ? palette[i] : '#131c1d';
         c.fill();
@@ -509,15 +756,17 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
       }
       c.restore();
       const align = i === 0 ? 'left' : 'right';
-      text(c, names[i], edge, 68, 17, palette[i], align);
+      power(c, f, edge, state);
+      text(c, names[i], edge, 79, 17, palette[i], align);
       if (training) {
         const trainee = training.seat === i;
         const x = i ? W - 330 : 330;
         c.fillStyle = trainee ? palette[i] : '#132125';
-        c.fillRect(x - 46, 51, 92, 23);
-        text(c, trainee ? 'YOU' : 'DUMMY', x, 69, 16, trainee ? '#081418' : '#ffe9cd');
+        c.fillRect(x - 46, 62, 92, 22);
+        text(c, trainee ? 'YOU' : 'DUMMY', x, 79, 16, trainee ? '#081418' : '#ffe9cd');
       }
-      const cue = signature[f.attack]?.name || (f.attack === 'special' ? (i ? 'CAPSAICIN CANNON' : 'SEED SHOT') :
+      const ultimate = f.attack === 'license' ? 'LICENSE TO DILL' : f.attack === 'scoville' ? 'ONE MILLION SCOVILLE' : '';
+      const cue = ultimate || signature[f.attack]?.name || (f.attack === 'special' ? (i ? 'CAPSAICIN CANNON' : 'SEED SHOT') :
         training && f.attack === 'light' ? 'PUNCH' : training && f.attack === 'heavy' ? 'HEAVY' :
         f.attack === 'overhead' ? 'OVERHEAD' : f.attack === 'low' ? 'LOW JAB' :
         f.attack === 'sweep' ? 'SWEEP' : f.block ? (f.crouch ? 'LOW BLOCK' : 'BLOCK') :
@@ -526,9 +775,9 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
       if (cue) {
         c.font = '850 20px system-ui, sans-serif';
         const width = c.measureText(cue).width + 16;
-        c.fillStyle = '#060c0de8';
-        c.fillRect(i ? edge - width + 8 : edge - 8, 79, width, 30);
-        text(c, cue, edge, 101, 20, f.block ? '#a4edff' : signature[f.attack] ? palette[i] : '#fff4d6', align);
+        c.fillStyle = ultimate ? palette[i] : '#060c0de8';
+        c.fillRect(i ? edge - width + 8 : edge - 8, 89, width, 30);
+        text(c, cue, edge, 111, 20, ultimate ? '#071016' : f.block ? '#a4edff' : signature[f.attack] ? palette[i] : '#fff4d6', align);
       }
     }
     c.fillStyle = '#10191de8';
@@ -562,9 +811,11 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
 
   return function paint(c, state) {
     const time = performance.now() / 1000;
-    stage(c, time);
+    stage(c, time, state.arena);
     // Keep a diving or dashing fighter's hand visible at close quarters.
     const [a, b] = state.fighters;
+    ultimateField(c, a, b);
+    ultimateField(c, b, a);
     const above = (a.attack === 'dive' || a.attack === 'surge') && !b.attack;
     fighter(c, above ? b : a, time, state.pause);
     fighter(c, above ? a : b, time, state.pause);

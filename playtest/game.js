@@ -12,6 +12,8 @@
     playButton = document.querySelector('#play'),
     trainButton = document.querySelector('#train'),
     modeSelect = document.querySelector('#mode'),
+    arena = document.querySelector('#arena'),
+    ultimateButton = document.querySelector('#ultimate'),
     trainee = document.querySelector('#trainee'),
     dummy = document.querySelector('#dummy'),
     fighterLabel = document.querySelector('.fighter'),
@@ -40,11 +42,12 @@
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   const techniques = [
-    { ground: 'blast', air: 'dive', shot: 'Seed shot' },
-    { ground: 'uppercut', air: 'surge', shot: 'Capsaicin Cannon' },
+    { ground: 'blast', air: 'dive', ultimate: 'license', shot: 'Seed shot' },
+    { ground: 'uppercut', air: 'surge', ultimate: 'scoville', shot: 'Capsaicin Cannon' },
   ];
   const moveNames = {
     light: 'Punch', heavy: 'Heavy', sweep: 'Sweep', low: 'Low jab', overhead: 'Overhead',
+    license: 'License to Dill', scoville: 'One Million Scoville',
     blast: 'Brine Blast', dive: 'Dill Dive', uppercut: 'Inferno Uppercut', surge: 'Scoville Surge',
   };
   const drills = {
@@ -57,7 +60,11 @@
   function coach() {
     const { seat, dummy, lastAttack, lastDamage } = fight.training;
     const { bestCombo } = fight.fighters[seat];
-    const { ground, air, shot } = techniques[seat];
+    const { ground, air, ultimate, shot } = techniques[seat];
+    // A multi-hit Ultimate counts for Best, but cannot finish a jab drill.
+    if (fight.training.pair) practice.pair = true;
+    if (fight.training.triple) practice.triple = true;
+    if (lastAttack === ultimate) practice.ultimate = true;
     if (lastAttack === ground) practice.ground = true;
     if (lastAttack === air) practice.air = true;
     practice.best = Math.max(practice.best, bestCombo);
@@ -65,10 +72,12 @@
     if (moveName.textContent !== label) moveName.textContent = label;
     if (damage.textContent !== String(lastDamage)) damage.textContent = String(lastDamage);
     if (best.textContent !== String(practice.best)) best.textContent = String(practice.best);
-    const hint = drills[dummy] || (practice.best < 2 ? 'Get close. Tap Punch, then Heavy right away.' :
+    const hint = drills[dummy] || (!practice.pair ? 'Get close. Tap Punch, then Heavy right away.' :
       !practice.ground ? 'Get close. Crouch + Special for ' + moveNames[ground] + '.' :
       !practice.air ? 'Get close. Jump + Special for ' + moveNames[air] + '.' :
-      'All three drills complete! Try a guarding rival.');
+      !practice.triple ? 'Get close. Tap Punch twice, then Heavy.' :
+      !practice.ultimate ? 'Tap Ultimate for ' + moveNames[ultimate] + '.' :
+      'All five drills complete! Try a guarding rival.');
     const text = pause ? 'Paused · Resume to practice.' : hint;
     if (S.textContent !== text) S.textContent = text;
   }
@@ -82,7 +91,7 @@
     input.clearHeld();
     if (mode === 'training') {
       const seat = Number(trainee.value || 0);
-      if (fight.training?.seat !== seat) practice = { best: 0, ground: false, air: false };
+      if (fight.training?.seat !== seat) practice = { best: 0, pair: false, triple: false, ground: false, air: false, ultimate: false };
       fight = createTraining(seat, dummy.value || 'idle');
     } else {
       fight = createFight(difficulty.value, Math.floor(Math.random() * 0x100000000));
@@ -160,7 +169,15 @@
     }
   }
   function draw() {
-    paintFoodFight(c, { ...fight, particles, run, pause });
+    const f = fight.fighters[fight.training?.seat ?? 0];
+    const ready = run && !pause && !fight.ended && !fight.delay && f.meter === FULL_METER &&
+      f.y === FIGHT_FLOOR && !f.attack && !f.stun && !f.cd && !f.block;
+    const label = ready ? 'Ultimate · Ready' : 'Ultimate · ' + f.meter + '%';
+    if (ultimateButton.textContent !== label) ultimateButton.textContent = label;
+    if (ultimateButton.getAttribute('aria-disabled') !== String(!ready)) {
+      ultimateButton.setAttribute('aria-disabled', String(!ready));
+    }
+    paintFoodFight(c, { ...fight, arena: arena.value || 'facility', particles, run, pause });
   }
   function loop(t) {
     if (input.poll(mode !== 'local')) {
@@ -216,6 +233,10 @@
     chooseMode('training');
   };
   trainee.onchange = dummy.onchange = start;
+  arena.onchange = () => {
+    needsPaint = true;
+    C.focus({ preventScroll: true });
+  };
   difficulty.onchange = () => {
     fight.difficulty = difficulty.value;
     C.focus({ preventScroll: true });

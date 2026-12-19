@@ -10,7 +10,8 @@ const { createFight, stepFight, createTraining, fightAttack } = runInNewContext(
   source + '\n({createFight, stepFight, createTraining, fightAttack});',
 );
 const LEFT = 1, RIGHT = 2, JUMP = 4, PUNCH = 8, HEAVY = 16, SPECIAL = 32, BLOCK = 64, DOWN = 128;
-const actions = mask => Array.from({ length: 8 }, (_, bit) => (mask >> bit) & 1);
+const ULTIMATE = 256;
+const actions = mask => Array.from({ length: 9 }, (_, bit) => (mask >> bit) & 1);
 const advance = (state, ticks, a = 0, b = 0) => {
   for (let i = 0; i < ticks; i++) stepFight(state, a, b);
 };
@@ -19,8 +20,8 @@ test('every button mask matches the cabinet input array from either seat', () =>
   const digital = createFight(), local = createFight();
   advance(digital, 80);
   advance(local, 80);
-  for (let i = 0; i < 256; i++) {
-    const left = (i * 37) % 256, right = (i * 71) % 256;
+  for (let i = 0; i < 512; i++) {
+    const left = (i * 37) % 512, right = (i * 71) % 512;
     advance(digital, 12, left, right);
     advance(local, 12, actions(left), actions(right));
     assert.deepEqual(digital, local);
@@ -218,9 +219,12 @@ test('airborne landings preserve solid bodies and arena bounds across mixed inpu
   for (let tick = 0; tick < 12000; tick++) {
     if (fight.ended) fight = createFight();
     if (!(tick % 9)) seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    stepFight(fight, seed & 255, (seed >>> 12) & 255);
+    stepFight(fight, seed & 511, (seed >>> 12) & 511);
     const [a, b] = fight.fighters;
-    for (const f of [a, b]) assert.ok(f.x >= 48 && f.x <= 912 && f.y <= 426);
+    for (const f of [a, b]) {
+      assert.ok(f.x >= 48 && f.x <= 912 && f.y <= 426);
+      assert.ok(Number.isInteger(f.meter) && f.meter >= 0 && f.meter <= 100);
+    }
     if (Math.abs(a.y-b.y) < 85) assert.ok(Math.abs(a.x-b.x) >= 75 - 0.001);
   }
 });
@@ -608,4 +612,236 @@ test('a trade breaks jab follow-ups, while a shot and jab hitting the same defen
     assert.equal(f.follow, '');
     assert.equal(f.combo, 1);
   }
+});
+
+function duel(gap = 90) {
+  const state = createFight();
+  advance(state, 80);
+  state.fighters[0].x = 480 - gap / 2;
+  state.fighters[1].x = 480 + gap / 2;
+  return state;
+}
+
+test('charge comes from hits, defense and damage taken, caps at 100 and resets each round', () => {
+  for (const id of [0, 1]) {
+    const state = duel();
+    const f = state.fighters[id], rival = state.fighters[1-id];
+    const tick = (mask, defense = 0) => stepFight(state, id ? defense : mask, id ? mask : defense);
+    assert.deepEqual([f.meter, rival.meter], [0, 0]);
+    for (let t = 0; t < 40; t++) tick(t ? 0 : PUNCH, BLOCK);
+    assert.deepEqual([f.meter, rival.meter], [0, 5]);
+    for (let t = 0; t < 55; t++) tick(t ? 0 : HEAVY);
+    assert.deepEqual([f.meter, rival.meter], [26, 18]);
+    for (let t = 0; t < 55; t++) tick(t ? 0 : PUNCH); // Pushed past reach.
+    assert.deepEqual([f.meter, rival.meter], [26, 18]);
+    for (let t = 0; t < 250; t++) tick(SPECIAL);
+    assert.equal(f.meter, 100);
+    assert.ok(rival.meter > 18);
+    assert.ok(rival.hp > 0);
+    state.timer = 1;
+    state.clock = 59;
+    advance(state, 151);
+    assert.equal(state.round, 2);
+    assert.deepEqual([f.meter, rival.meter], [0, 0]);
+  }
+});
+
+test('Ultimate needs full charge, ground and a fresh button, including after jump and guard', () => {
+  for (const id of [0, 1]) {
+    const name = id ? 'scoville' : 'license';
+    const state = duel();
+    const f = state.fighters[id];
+    const tick = mask => stepFight(state, id ? 0 : mask, id ? mask : 0);
+    f.meter = 99;
+    assert.equal(fightAttack(id, false, ULTIMATE, 99), '');
+    assert.equal(fightAttack(id, true, ULTIMATE, 100), '');
+    assert.equal(fightAttack(id, false, actions(ULTIMATE), 100), name);
+    tick(ULTIMATE);
+    assert.equal(f.attack, '');
+    f.meter = 100;
+    tick(ULTIMATE);
+    assert.equal(f.attack, '');
+    tick(0);
+    tick(BLOCK | ULTIMATE);
+    tick(ULTIMATE);
+    assert.equal(f.attack, '');
+    tick(0);
+    tick(JUMP | ULTIMATE);
+    for (let t = 0; t < 50; t++) tick(ULTIMATE);
+    assert.equal(f.attack, '');
+    assert.equal(f.meter, 100);
+    tick(0);
+    tick(ULTIMATE);
+    assert.equal(f.attack, name);
+    assert.equal(f.meter, 0);
+  }
+});
+
+test('each Ultimate has three timed hits, guard chip and recovery, including mid-sequence saves', () => {
+  for (const [id,name,times,damage,last] of [
+    [0,'license',[22,32,42],[8,8,12],78],
+    [1,'scoville',[17,25,33],[9,9,14],74],
+  ]) {
+    for (const guard of [0, BLOCK, DOWN | BLOCK]) {
+      const state = duel(id ? 305 : 550);
+      const [me, target] = [state.fighters[id], state.fighters[1-id]];
+      me.meter = 100;
+      let expected = 0, count = 0, restored;
+      for (let t = 1; t <= last + 1; t++) {
+        const input = id ? [guard, ULTIMATE] : [ULTIMATE, guard];
+        stepFight(state, ...input);
+        if (restored) {
+          stepFight(restored, ...input);
+          assert.deepEqual(structuredClone(state), restored);
+        }
+        if (t === times[0]) restored = JSON.parse(JSON.stringify(state));
+        if (times.includes(t)) {
+          const base = damage[count++];
+          expected += guard ? Math.ceil(base / 5) : base;
+        }
+        assert.equal(me.attack, t > last ? '' : name);
+        assert.equal(target.hp, 100 - expected);
+        assert.equal(target.meter, guard ? 5 * count : expected);
+        assert.equal(me.meter, 0);
+        assert.equal(me.combo, guard ? 0 : count);
+        assert.equal(me.comboDamage, guard ? 0 : expected);
+      }
+      assert.ok(me.cd > 0);
+    }
+  }
+});
+
+test('an Ultimate can miss, be jumped, be interrupted or trade with a lethal shot', () => {
+  for (const id of [0,1]) {
+    const startup = id ? 17 : 22;
+    for (const defense of ['far', 'jump', 'punch', 'trade']) {
+      const state = duel(defense === 'far' ? 700 : 90);
+      const f = state.fighters[id], rival = state.fighters[1-id];
+      if (defense === 'trade') f.hp = rival.hp = 8;
+      f.meter = 100;
+      for (let t = 1; t <= 48; t++) {
+        if (t === startup && defense === 'trade') {
+          state.projectiles.push({ x: f.x + f.face * 8, y: 320, id: rival.id, vx: -f.face * 8, life: 1 });
+        }
+        const counter = defense === 'jump' && t === startup - 9 ? JUMP :
+          defense === 'punch' && t === 4 ? PUNCH : 0;
+        stepFight(state, id ? counter : ULTIMATE, id ? ULTIMATE : counter);
+      }
+      if (defense === 'trade') {
+        assert.equal(state.notice, 'DRAW!');
+        assert.equal(f.hp + rival.hp, 0);
+        assert.equal(f.comboDamage, 8);
+      } else {
+        assert.equal(rival.hp, 100);
+        assert.equal(f.meter, defense === 'punch' ? 7 : 0);
+        if (defense === 'punch') assert.equal(f.attack, '');
+      }
+    }
+  }
+});
+
+test('training offers unlimited Ultimates but holding one never repeats it or earns combo goals', () => {
+  for (const id of [0,1]) {
+    const state = createTraining(id);
+    const f = state.fighters[id], target = state.fighters[1-id];
+    const dealt = id ? 32 : 28;
+    assert.equal(f.meter, 100);
+    advance(state, 110, ULTIMATE);
+    assert.equal(f.meter, 100);
+    assert.equal(f.bestCombo, 3);
+    assert.equal(target.hp, 100 - dealt);
+    assert.equal(state.training.lastAttack, id ? 'scoville' : 'license');
+    assert.equal(state.training.pair || state.training.triple, false);
+    stepFight(state);
+    target.hp = 1;
+    advance(state, 200, ULTIMATE);
+    assert.equal(state.training.totalDamage, dealt + 1);
+    assert.equal(f.meter, 100);
+    assert.equal(target.hp, 100);
+    assert.equal(f.attack, '');
+  }
+});
+
+test('two fresh punches into Heavy work on either side, even buffered before the first impact', () => {
+  for (const id of [0,1]) {
+    for (const gap of [75,90,114]) {
+      for (const [second,third] of [[2,3],[6,12],[8,16],[10,20],[15,30]]) {
+        const state = createTraining(id);
+        const f = state.fighters[id], rival = state.fighters[1-id];
+        rival.x = f.x + gap * f.face;
+        let copy;
+        for (let tick = 0; tick < 46; tick++) {
+          const mask = !tick || tick === second ? PUNCH : tick === third ? HEAVY : 0;
+          stepFight(state, mask);
+          if (copy) {
+            stepFight(copy, mask);
+            assert.deepEqual(structuredClone(state), copy);
+          }
+          if (tick === third) copy = JSON.parse(JSON.stringify(state));
+          if (tick === 5) {
+            state.training.dummy = 'block'; // Block any gap in the combo.
+            if (copy) copy.training.dummy = 'block';
+          }
+        }
+        assert.deepEqual([f.combo, f.comboDamage, rival.hp], [3, 27, 73]);
+        assert.ok(state.training.pair && state.training.triple);
+      }
+    }
+  }
+});
+
+test('quick taps never cancel a miss or block, and another Punch cannot chain forever', () => {
+  for (const dummy of ['idle', 'shoot', 'low', 'block']) {
+    for (const last of [PUNCH, HEAVY]) {
+      const state = createTraining(0, dummy);
+      for (let t = 0; t < 28; t++) stepFight(state, !t || t === 2 ? PUNCH : t === 4 ? last : 0);
+      const f = state.fighters[0];
+      if (dummy === 'idle') {
+        assert.equal(f.combo, last === HEAVY ? 3 : 2);
+        assert.equal(state.training.triple, last === HEAVY);
+      } else {
+        assert.equal(f.combo, 0);
+        assert.equal(f.attack, 'light');
+        assert.equal(f.t, 28);
+        assert.equal(state.training.pair || state.training.triple, false);
+      }
+    }
+  }
+  const held = createTraining();
+  advance(held, 8, PUNCH);
+  advance(held, 22, PUNCH | HEAVY);
+  assert.equal(held.fighters[0].combo, 2);
+  assert.ok(held.training.pair && !held.training.triple);
+});
+
+test('the computer plays its charged firestorm only when in reach, with no free meter', () => {
+  for (const difficulty of ['easy','normal','hard']) {
+    const state = duel(240);
+    state.difficulty = difficulty;
+    const cpu = state.fighters[1];
+    cpu.meter = 100;
+    advance(state, 60, 0, null);
+    if (difficulty === 'easy') assert.equal(cpu.meter, 100);
+    else {
+      assert.equal(cpu.attack, 'scoville');
+      assert.equal(cpu.meter, 0);
+      assert.equal(state.fighters[0].hp, 68);
+    }
+  }
+});
+
+test('a room saved before power meters can resume in the middle of a linked jab', () => {
+  const state = duel();
+  advance(state, 4, PUNCH);
+  stepFight(state, HEAVY);
+  for (const f of state.fighters) {
+    delete f.meter;
+    delete f.link;
+    delete f.queuedHeavy;
+  }
+  const copy = structuredClone(state);
+  advance(copy, 23);
+  const [me, rival] = copy.fighters;
+  assert.deepEqual([me.combo, me.meter, rival.meter], [2, 40, 20]);
+  assert.deepEqual(copy, JSON.parse(JSON.stringify(copy)));
 });

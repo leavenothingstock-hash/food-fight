@@ -14,10 +14,12 @@ function startPrototype({ loading = false } = {}) {
   const elements = new Map();
   const keys = {};
   const documentEvents = {};
-  const buttons = Array.from({ length: 8 }, (_, action) => {
+  const buttons = Array.from({ length: 9 }, (_, action) => {
     const classes = new Set();
     return {
       dataset: { action: String(action) },
+      getAttribute(key) { return this[key]; },
+      setAttribute(key, value) { this[key] = value; },
       classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
       held: () => classes.has('held'),
       setPointerCapture() {},
@@ -33,6 +35,7 @@ function startPrototype({ loading = false } = {}) {
   const context = createContext({
     document: {
       querySelector(selector) {
+        if (selector === '#ultimate') elements.set(selector, buttons[8]);
         if (!elements.has(selector)) {
           elements.set(selector, {
             disabled: true, getContext() {}, focus() {},
@@ -266,6 +269,8 @@ test('short controller taps between simulation steps work on either seat', () =>
 
 test('keyboard starts, pauses and resumes without accidentally restarting the round', () => {
   const { tick, state, keys, press, hide, elements } = startPrototype();
+  // Isolate keyboard drift from computer attacks and knockback.
+  elements.get('#mode').onchange({ target: { value: 'local' } });
   press('Enter');
   tick(150);
   assert.equal(state().timer, 98);
@@ -569,4 +574,138 @@ test('quick crouch + special taps belong to the correct fighter between frames i
   tick(2);
   assert.equal(state().fighters[0].attack, 'blast');
   assert.equal(state().fighters[1].attack, 'uppercut');
+});
+
+test('the arena selector previews each stage and never resets the active drill', () => {
+  const { elements, tick, state, press } = startPrototype();
+  const arena = elements.get('#arena');
+  tick(2);
+  assert.equal(state().arena, 'facility');
+  arena.value = 'dam';
+  arena.onchange();
+  tick(1);
+  assert.equal(state().arena, 'dam');
+  assert.equal(state().run, false);
+  elements.get('#train').onclick();
+  press('KeyF');
+  tick(7);
+  press('KeyG');
+  tick(20);
+  press('KeyP');
+  tick(2);
+  assert.equal(state().arena, 'dam');
+  assert.equal(state().fighters[1].hp, 80);
+  const drill = state().training;
+  arena.value = 'hq';
+  arena.onchange();
+  assert.equal(tick(2), 1);
+  assert.equal(state().arena, 'hq');
+  assert.equal(state().training, drill);
+  assert.equal(state().pause, true);
+  assert.equal(state().fighters[1].hp, 80);
+  assert.equal(elements.get('#best').textContent, '2');
+  press('Enter');
+  tick(2);
+  assert.equal(state().arena, 'hq');
+  for (const mode of ['local', 'ai']) {
+    elements.get('#mode').onchange({ target: { value: mode } });
+    tick(3);
+    assert.equal(state().arena, 'hq');
+  }
+});
+
+test('both local layouts can spend a full meter and a quick press survives between frames', () => {
+  const { elements, keys, state, tick, press, buttons } = startPrototype();
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  const ultimate = buttons[8];
+  tick(92);
+  assert.equal(ultimate.getAttribute('aria-disabled'), 'true');
+  keys.keydown({ code: 'KeyT', preventDefault() {} });
+  tick(2);
+  const [a, b] = state().fighters;
+  assert.equal(a.attack, '');
+  a.meter = b.meter = 100;
+  tick(3);
+  assert.equal(a.attack, '');
+  assert.equal(ultimate.getAttribute('aria-disabled'), 'false');
+  keys.keyup({ code: 'KeyT' });
+  press('KeyT');
+  press('KeyI');
+  tick(3);
+  assert.deepEqual([a.attack, b.attack, a.meter, b.meter], ['license', 'scoville', 0, 0]);
+  assert.equal(ultimate.getAttribute('aria-disabled'), 'true');
+});
+
+test('the right bumper uses its own seat, latches quick taps and cannot fire again across Reset', () => {
+  const { elements, pads, state, tick, press } = startPrototype();
+  pads.push(makePad(0), makePad(1));
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  tick(95);
+  const [a, b] = state().fighters;
+  a.meter = b.meter = 100;
+  pads[1].buttons[5].pressed = true;
+  assert.equal(tick(1, 120), 0);
+  pads[1].buttons[5].pressed = false;
+  tick(2, 120);
+  assert.deepEqual([a.attack, b.attack], ['', 'scoville']);
+  elements.get('#train').onclick();
+  pads[0].buttons[5].pressed = true;
+  tick(2);
+  assert.equal(state().fighters[0].attack, 'license');
+  press('Enter');
+  tick(5);
+  assert.equal(state().fighters[0].attack, '');
+  pads[0].buttons[5].pressed = false;
+  tick(2);
+  pads[0].buttons[5].pressed = true;
+  tick(3);
+  assert.equal(state().fighters[0].attack, 'license');
+});
+
+test('both fighters use touch Ultimates in Training and still need a deliberate three-hit combo', () => {
+  for (const seat of [0, 1]) {
+    const { elements, state, buttons, tick, press } = startPrototype();
+    elements.get('#trainee').value = String(seat);
+    elements.get('#train').onclick();
+    tick(3);
+    const ultimate = buttons[8];
+    assert.equal(ultimate.getAttribute('aria-disabled'), 'false');
+    const tap = i => {
+      const event = { button: 0, pointerId: 1, preventDefault() {} };
+      buttons[i].pointerdown(event);
+      buttons[i].pointerup(event);
+    };
+    tap(8);
+    tick(2);
+    assert.equal(ultimate.getAttribute('aria-disabled'), 'true');
+    tick(46);
+    assert.equal(elements.get('#move-name').textContent, seat ? 'One Million Scoville' : 'License to Dill');
+    assert.equal(elements.get('#best').textContent, '3');
+    assert.equal(state().fighters[seat].meter, 100);
+    assert.match(elements.get('#status').textContent, /Punch.*Heavy/);
+    press('Enter');
+    tick(2);
+    tap(3);
+    tick(8);
+    tap(3);
+    tick(8);
+    tap(4);
+    tick(18);
+    assert.equal(state().fighters[1 - seat].hp, 73);
+    assert.equal(elements.get('#move-name').textContent, 'Heavy');
+    assert.match(elements.get('#status').textContent, /Crouch/);
+    press('Enter');
+    buttons[7].pointerdown({ pointerId: 2, button: 0, preventDefault() {} });
+    tap(5);
+    buttons[7].pointerup({ pointerId: 2 });
+    tick(22);
+    press('Enter');
+    tap(2);
+    tap(5);
+    tick(25);
+    assert.match(elements.get('#status').textContent, /five drills complete/);
+    press('KeyP');
+    tick(2);
+    assert.equal(ultimate.getAttribute('aria-disabled'), 'true');
+  }
 });

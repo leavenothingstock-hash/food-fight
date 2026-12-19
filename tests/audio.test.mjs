@@ -141,3 +141,85 @@ test('combo chimes skip the opening hit, duplicate frames and old hits on reconn
   audio.track(fight);
   assert.equal(played.length, before + 2);
 });
+
+test('filling the meter chimes once and skips training, duplicate frames and rejoin', async () => {
+  const { audio, fight, played } = setup();
+  await audio.enable();
+  const [a] = fight.fighters;
+  const before = played.length;
+  a.meter = 99;
+  audio.track(fight);
+  audio.track(fight);
+  assert.equal(played.length, before);
+  a.meter = 100;
+  audio.track(fight);
+  audio.track(fight);
+  assert.equal(played.length, before + 1);
+  a.meter = 0;
+  audio.track(fight);
+  fight.training = {};
+  a.meter = 100;
+  audio.track(fight);
+  fight.training = undefined;
+  fight.waiting = true;
+  audio.track(fight);
+  fight.waiting = false;
+  audio.track(fight);
+  assert.equal(played.length, before + 1);
+});
+
+test('each ultimate cues its charge and three pulses across skipped frames and can be interrupted', async () => {
+  const { audio, fight, played } = setup();
+  const moves = runInNewContext(source + '\nFIGHT_ULTIMATES');
+  await audio.enable();
+  audio.track(fight);
+  const pulses = new Set();
+  for (const [id, attack] of ['license', 'scoville'].entries()) {
+    const f = fight.fighters[id];
+    f.attack = attack;
+    for (const tick of [2, ...moves[attack].phases.map(phase => phase.t + 1)]) {
+      const before = played.length;
+      f.t = tick;
+      audio.track(fight);
+      audio.track(fight);
+      assert.equal(played.length, before + 1);
+      const sound = played.at(-1);
+      const peak = sound.getChannelData(0).reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+      assert.ok(peak > .01 && peak < .5);
+      pulses.add(sound);
+    }
+    f.t = 0;
+    f.attack = '';
+    audio.track(fight);
+    f.attack = attack;
+    f.t = 3;
+    audio.track(fight);
+    const count = played.length;
+    f.attack = '';
+    f.t = 0;
+    audio.track(fight);
+    assert.equal(played.length, count);
+  }
+  assert.equal(pulses.size, 8);
+});
+
+test('a second jab and a three-hit combo have audible feedback', async () => {
+  const { audio, fight, played } = setup();
+  await audio.enable();
+  const [a] = fight.fighters;
+  audio.track(fight);
+  a.attack = 'light';
+  a.t = 8;
+  audio.track(fight);
+  const jab = played.at(-1);
+  a.t = 3;
+  audio.track(fight);
+  a.t = 7;
+  a.combo = 2;
+  audio.track(fight);
+  assert.equal(played.at(-2), jab);
+  const pair = played.at(-1);
+  a.combo = 3;
+  audio.track(fight);
+  assert.notEqual(played.at(-1), pair);
+});
