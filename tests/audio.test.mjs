@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const source = ['combat', 'audio'].map(name =>
+  readFileSync(new URL('../playtest/' + name + '.js', import.meta.url), 'utf8')).join('\n');
+
+function setup() {
+  const played = [], created = [], stopped = [];
+  const document = { hidden: false };
+  class AudioContext {
+    constructor() { created.push(this); }
+    async resume() { this.state = 'running'; }
+    async close() { this.state = 'closed'; }
+    createBuffer(channels, length, rate) {
+      const samples = new Float32Array(length);
+      return { getChannelData: () => samples, duration: length / rate };
+    }
+    createBufferSource() {
+      return {
+        connect() {},
+        start() { played.push(this.buffer); },
+        stop() { stopped.push(this.buffer); },
+      };
+    }
+  }
+  const { audio, fight } = runInNewContext(source + '\n({audio:createFightAudio(),fight:createFight()})',
+    { document, AudioContext });
+  return { audio, fight, document, played, created, stopped };
+}
+
+test('no autoplay, mute stops all sources, hidden hits stay silent and sound is optional', async () => {
+  const { audio, fight, document, played, created, stopped } = setup();
+  audio.start();
+  audio.track(fight);
+  assert.equal(created.length, 0);
+  assert.equal(await audio.enable(), true);
+  audio.track(fight);
+  document.hidden = true;
+  fight.fighters[0].hp = 10;
+  audio.track(fight);
+  document.hidden = false;
+  audio.track(fight);
+  assert.equal(played.length, 1);
+  audio.start();
+  audio.disable();
+  assert.deepEqual(stopped, played);
+  assert.equal(created[0].state, 'closed');
+  assert.equal(await audio.enable(), true);
+  assert.equal(created.length, 2);
+  const missing = runInNewContext(source + '\ncreateFightAudio()');
+  assert.equal(await missing.enable(), false);
+});
+
+test('skipped impact ticks play one cue per action, with distinct projectiles, guards and endings', async () => {
+  const { audio, fight, played } = setup();
+  await audio.enable();
+  const [a, b] = fight.fighters;
+  audio.track(fight);
+  for (const attack of ['light', 'heavy', 'special']) {
+    a.t = b.t = 1;
+    a.attack = b.attack = attack;
+    audio.track(fight);
+    a.t = b.t = 20;
+    const count = played.length;
+    audio.track(fight);
+    audio.track(fight);
+    assert.equal(played.length, count + 2);
+    if (attack === 'special') assert.notEqual(played.at(-2), played.at(-1));
+  }
+  b.hp -= 7;
+  audio.track(fight);
+  b.hp -= 2;
+  b.block = true;
+  audio.track(fight);
+  assert.notEqual(played.at(-2), played.at(-1));
+  const count = played.length;
+  fight.waiting = true;
+  audio.track(fight);
+  fight.waiting = false;
+  b.hp -= 5;
+  audio.track(fight);
+  assert.equal(played.length, count);
+  a.score = 1;
+  audio.track(fight);
+  a.score = 2;
+  fight.ended = true;
+  audio.track(fight);
+  assert.equal(played.length, count + 2);
+  assert.notEqual(played.at(-2), played.at(-1));
+  for (const buffer of played) {
+    const peak = buffer.getChannelData(0).reduce((n, x) => Math.max(n, Math.abs(x)), 0);
+    assert.ok(peak > .01 && peak < 1);
+  }
+});

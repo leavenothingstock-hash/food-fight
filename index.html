@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="playtest/arcade.css">
   <script defer src="playtest/combat.js"></script>
   <script defer src="playtest/graphics.js"></script>
+  <script defer src="playtest/audio.js"></script>
   <script defer src="playtest/input.js"></script>
   <script defer src="playtest/game.js"></script>
 </head>
@@ -20,6 +21,7 @@
         <p class="series">DOUBLE-O-DILL</p>
         <h1>FOOD <span>FIGHT</span></h1>
       </div>
+      <button type="button" id="sound" aria-label="Sound effects" aria-pressed="false">Sound off</button>
       <a id="arcade" href="/games" hidden>‹ Arcade</a>
       <p class="mission">Operation Scoville<br><span>Brine Division</span></p>
     </header>
@@ -63,6 +65,7 @@
       <summary>Controls</summary>
       <div class="bindings">
         <p><kbd>Enter</kbd> Start or rematch · <kbd>P</kbd> Pause or resume · First to two rounds wins.</p>
+        <p><strong>Cornered?</strong> Hold toward your rival and jump to clear them. Only attacks can push them back.</p>
         <p><strong>Dillin</strong> <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Seed shot · <kbd>R</kbd> Block</p>
         <p><strong>Habanero</strong> <kbd>←</kbd> <kbd>→</kbd> Move · <kbd>↑</kbd> Jump · <kbd>J</kbd> Punch · <kbd>K</kbd> Heavy · <kbd>L</kbd> Fireball · <kbd>U</kbd> Block</p>
         <p><strong>Gamepad</strong> Left stick or D-pad Move · A / Cross Jump · X / Square Punch · Y / Triangle Heavy · B / Circle Special · LB / L1 Block · Menu / Options Start, pause, or rematch</p>

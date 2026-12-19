@@ -7,6 +7,8 @@
     startOverlay = document.querySelector('#starting'),
     pauseButton = document.querySelector('#pause'),
     startButton = document.querySelector('#start'),
+    audio = createFightAudio(),
+    soundButton = document.querySelector('#sound'),
     playButton = document.querySelector('#play'),
     modeSelect = document.querySelector('#mode'),
     input = createFightInput({
@@ -33,6 +35,7 @@
     if (startButton.disabled) return;
     input.clearHeld();
     fight = createFight();
+    audio.start();
     particles.length = 0;
     run = true;
     pause = false;
@@ -48,6 +51,7 @@
     if (!run || fight.ended) return;
     input.clearHeld();
     pause = !pause;
+    if (pause) audio.silence();
     needsPaint = true;
     pauseButton.textContent = pause ? 'Resume' : 'Pause';
     S.textContent = (pause ? 'Paused · ' : '') + score();
@@ -70,6 +74,7 @@
       input.clearTaps();
       const round = fight.round;
       stepFight(fight);
+      audio.track(fight);
       if (fight.round !== round) {
         particles.length = 0;
         S.textContent = 'Round ' + fight.round + ' · ' + score();
@@ -78,6 +83,7 @@
     }
     const single = mode === 'ai';
     stepFight(fight, input.read(0, single), single ? null : input.read(1, false), burst);
+    audio.track(fight);
     if (fight.roundComplete) {
       const [a, b] = fight.fighters;
       const result = a.hp === b.hp ? 'Draw' : 'Round ' + fight.round;
@@ -125,6 +131,21 @@
   if (window.self === window.top && window.location?.pathname.startsWith('/games-assets/food-fight/')) {
     document.querySelector('#arcade').hidden = false;
   }
+  soundButton.onclick = async () => {
+    const enabled = soundButton.getAttribute('aria-pressed') === 'true';
+    if (enabled) audio.disable();
+    else {
+      soundButton.disabled = true;
+      if (!await audio.enable()) {
+        soundButton.textContent = 'No audio';
+        return;
+      }
+      soundButton.disabled = false;
+    }
+    soundButton.setAttribute('aria-pressed', String(!enabled));
+    soundButton.textContent = enabled ? 'Sound off' : 'Sound on';
+  };
+  window.addEventListener('pagehide', () => audio.silence());
   startButton.onclick = start;
   pauseButton.onclick = togglePause;
   modeSelect.onchange = (e) => {
