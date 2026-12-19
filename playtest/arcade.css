@@ -211,3 +211,82 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
     pointer-events: none;
   }
 }
+
+.launch { display: flex; align-items: center; gap: clamp(6px, 1.5vw, 14px); }
+#train {
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  font-size: clamp(.72rem, 1.6vw, 1rem);
+  font-weight: 850;
+  padding: .55em 1em;
+  color: #edfabf;
+  background: #182420f5;
+  border-color: #b9d280;
+  box-shadow: 0 4px 0 #34422e, 0 10px 22px #0008;
+}
+#train:hover:not(:disabled) { background: #30422a; }
+#train:disabled { visibility: hidden; }
+@media (any-pointer: coarse) { #train { min-height: 42px; } }
+.mode[hidden] { display: none; }
+#feedback:not([hidden]) {
+  display: flex;
+  gap: .85em;
+  align-items: baseline;
+  margin-left: auto;
+  color: var(--quiet);
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#feedback b, #move-name { font-weight: 850; color: var(--accent); }
+#feedback:not([hidden]) + #status {
+  flex-basis: 100%;
+  text-align: left;
+  color: #fff5de;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.deck:has(#feedback:not([hidden])) { gap: 5px 10px; }
+.deck:has(#feedback:not([hidden])) #start { color: var(--accent); font-weight: 750; }
+@media (max-width: 955px) {
+  .deck:has(#feedback:not([hidden])) .mode span { display: none; }
+}
+@media (max-width: 835px), (max-height: 550px) {
+  .deck:has(#feedback:not([hidden])) { gap: 4px 6px; }
+  .deck:has(#feedback:not([hidden])) .mode { flex: 1 1 0; min-width: 0; }
+  .deck:has(#feedback:not([hidden])) select { width: 100%; min-width: 0; max-width: none; }
+  .deck:has(#feedback:not([hidden])) .mode span { display: none; }
+  #feedback:not([hidden]) { flex: 1 0 100%; margin: 0; gap: 10px; }
+  #move-name { margin-right: auto; }
+  #feedback:not([hidden]) + #status { font-size: .73rem; }
+}
+@media (max-width: 469px) {
+  .deck:has(#feedback:not([hidden])) { gap: 4px; }
+  .deck:has(#feedback:not([hidden])) .mode { flex-grow: 1.2; }
+  .deck:has(#feedback:not([hidden])) .mode:first-of-type { flex-grow: 1; }
+  .deck:has(#feedback:not([hidden])) select { padding-left: 4px; font-size: clamp(.66rem, 3.35vw, .82rem); }
+  #feedback:not([hidden]) { font-size: .76rem; }
+}
+@media (any-pointer: coarse) and (orientation: landscape) and (min-width: 475px) and (max-height: 640px) {
+  .cabinet:has(#feedback:not([hidden])) { --chrome: 158px; }
+  #feedback:not([hidden]) { font-size: .74rem; line-height: 1.2; }
+  #feedback:not([hidden]) + #status { font-size: .72rem; padding-top: 2px; line-height: 1.2; }
+}
+/* Reserve space for coaching on short arcade embeds and older phones. */
+@media (pointer: fine) and (max-height: 415px) and (max-width: 469px) {
+  .cabinet:has(#feedback:not([hidden])) { --chrome: 170px; }
+}
+@media (any-pointer: coarse) and (max-height: 500px) and (max-width: 474px) {
+  .cabinet:has(#feedback:not([hidden])) .screen {
+    width: min(100%, max(180px, calc((100svh - 300px) * 16 / 9)));
+    justify-self: center;
+  }
+}
+@media (any-pointer: coarse) and (max-height: 270px) and (min-width: 475px) {
+  .cabinet:has(#feedback:not([hidden])) { --pad: 124px; --arena: 176px; }
+}
+@media (any-pointer: coarse) and (max-height: 500px) and (max-width: 474px),
+  (any-pointer: coarse) and (max-height: 270px) {
+  .cabinet:has(#feedback:not([hidden])) .touch-pad { gap: 3px; padding: 3px; }
+  .cabinet:has(#feedback:not([hidden])) .touch-pad button { min-height: 42px; }
+}

@@ -27,11 +27,27 @@ Walking into a rival stops you at contact. Hold toward them and jump to escape a
 | Sweep | Crouch + Heavy reaches farther but takes longer to recover | Crouch + Block or jump |
 | Overhead | Jump and use Punch or Heavy against a low guard | Stand and Block |
 
+### Signature moves and combos
+
+| Action | Dillin | Herr Habanero |
+|---|---|---|
+| Special | Seed shot | Capsaicin Cannon |
+| Crouch + Special on the ground | Brine Blast pushes your rival back | Inferno Uppercut catches a jump |
+| Jump, then Special while airborne | Dill Dive | Scoville Surge |
+
+Stand and block to defend against the aerial specials or uppercut. Either guard stops the blast. At close range tap Punch and follow immediately with Heavy. Watch the combo counter for the number of hits and damage.
+
+### Training
+
+Choose **Training** on the title screen or in the Mode menu. Pick either fighter and control them with the first keyboard layout, a connected controller or the touch buttons. **Stand** gives you a stationary rival and three practice goals. Try a two-hit combo, a grounded special and an aerial special. Change the rival to **Guard high**, **Guard low**, **Shoot** or **Jump** to practice counters.
+
+The timer is off and health refills automatically. Check the readout for your last hit and damage, plus your best combo length. **Reset**, Enter or the controller's View / Select button immediately resets the drill at its starting distance. Resetting or changing the rival keeps your best and goals. Changing fighter or leaving training clears them.
+
 The move name appears under your fighter’s name. A cyan arc marks a low guard. The computer reacts to visible moves after a delay and learns repeated attacks within the round.
 
 Choose **Sound off** in the header to turn effects on. The cabinet creates its own short sounds for movement, strikes, guards, projectiles, rounds and the match win. It starts silent on each visit.
 
-The touch controls operate Dillin. Slide your thumb between the arrows and Crouch. Use a second finger to jump, strike or block. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller.
+The touch controls operate Dillin or your selected training fighter. Slide your thumb between the arrows and Crouch. Use a second finger to jump, strike or block. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller.
 
 Run `node --test tests/prototype.test.mjs tests/combat.test.mjs tests/audio.test.mjs` to check the illustrated game. These tests cover combat, input replay, simulated controllers and touch events. `npm test` runs both games’ tests.
 

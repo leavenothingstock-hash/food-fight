@@ -94,3 +94,50 @@ test('skipped impact ticks play one cue per action, with distinct projectiles, g
     assert.ok(peak > .01 && peak < 1);
   }
 });
+
+test('each signature attack plays its own sound once across skipped snapshots', async () => {
+  const { audio, fight, played } = setup();
+  await audio.enable();
+  audio.track(fight);
+  const sounds = new Set();
+  for (const [seat, attack] of [[0, 'blast'], [0, 'dive'], [1, 'uppercut'], [1, 'surge']]) {
+    const fighter = fight.fighters[seat];
+    const before = played.length;
+    fighter.attack = attack;
+    fighter.t = 9;
+    audio.track(fight);
+    assert.equal(played.length, before);
+    fighter.t = 13;
+    audio.track(fight);
+    fighter.t = 16;
+    audio.track(fight);
+    assert.equal(played.length, before + 1);
+    const sound = played.at(-1);
+    const peak = sound.getChannelData(0).reduce((n, x) => Math.max(n, Math.abs(x)), 0);
+    assert.ok(peak > .01 && peak < 1);
+    sounds.add(sound);
+  }
+  assert.equal(sounds.size, 4);
+});
+
+test('combo chimes skip the opening hit, duplicate frames and old hits on reconnect', async () => {
+  const { audio, fight, played } = setup();
+  await audio.enable();
+  audio.track(fight);
+  const before = played.length;
+  const attacker = fight.fighters[1];
+  attacker.combo = 1;
+  audio.track(fight);
+  assert.equal(played.length, before);
+  attacker.combo = 2;
+  audio.track(fight);
+  audio.track(fight);
+  assert.equal(played.length, before + 1);
+  audio.silence();
+  attacker.combo = 3;
+  audio.track(fight);
+  assert.equal(played.length, before + 1);
+  attacker.combo = 4;
+  audio.track(fight);
+  assert.equal(played.length, before + 2);
+});

@@ -469,3 +469,104 @@ test('down on a controller stick and a D-pad each select crouch on their own sea
   assert.equal(a.crouch, false);
   assert.equal(b.attack, 'low');
 });
+
+test('training opens directly, teaches a combo, preserves progress on reset and leaves normal scores untouched', () => {
+  const { elements, tick, press, state, art } = startPrototype({ loading: true });
+  const train = elements.get('#train');
+  assert.equal(train.disabled, true);
+  art.onReady();
+  assert.equal(train.disabled, false);
+  train.onclick();
+  tick(2);
+  assert.equal(elements.get('#mode').value, 'training');
+  assert.equal(elements.get('#feedback').hidden, false);
+  assert.equal(elements.get('.difficulty').hidden, true);
+  assert.equal(elements.get('#start').textContent, 'Reset');
+  assert.equal(state().training.seat, 0);
+  assert.match(elements.get('#status').textContent, /Punch.*Heavy/);
+  press('KeyF');
+  tick(8);
+  press('KeyG');
+  tick(20);
+  assert.equal(elements.get('#move-name').textContent, 'Heavy');
+  assert.equal(elements.get('#best').textContent, '2');
+  assert.equal(elements.get('#damage').textContent, '13');
+  assert.match(elements.get('#status').textContent, /Brine Blast/);
+  press('KeyP');
+  assert.match(elements.get('#status').textContent, /Paused/);
+  press('Enter');
+  tick(1);
+  assert.equal(state().pause, false);
+  assert.equal(elements.get('#move-name').textContent, 'Ready');
+  assert.equal(elements.get('#best').textContent, '2');
+  assert.equal(state().fighters[1].hp, 100);
+  const dummy = elements.get('#dummy');
+  for (const id of ['block', 'low', 'jump', 'shoot', 'idle']) {
+    dummy.value = id;
+    dummy.onchange();
+    tick(4);
+    assert.equal(state().training.dummy, id);
+    assert.equal(elements.get('#best').textContent, '2');
+  }
+  elements.get('#mode').onchange({ target: { value: 'ai' } });
+  tick(2);
+  assert.equal(elements.get('#feedback').hidden, true);
+  assert.equal(elements.get('.difficulty').hidden, false);
+  assert.equal(elements.get('#start').textContent, 'Restart');
+  assert.equal(state().training, undefined);
+  assert.equal(state().fighters[0].score, 0);
+  train.onclick();
+  assert.equal(elements.get('#best').textContent, '0');
+});
+
+test('both training fighters use player one taps, instant controller resets and the correct special names', () => {
+  const { elements, tick, state, pads, press, buttons } = startPrototype();
+  elements.get('#mode').onchange({ target: { value: 'training' } });
+  const pad = makePad(0);
+  pads.push(pad);
+  for (const seat of [0, 1]) {
+    const fighter = elements.get('#trainee');
+    fighter.value = String(seat);
+    fighter.onchange();
+    tick(1);
+    assert.equal(state().training.seat, seat);
+    assert.equal(elements.get('#best').textContent, '0');
+    const finger = pointerId => ({ pointerId, button: 0, preventDefault() {} });
+    buttons[7].pointerdown(finger(1));
+    buttons[5].pointerdown(finger(2));
+    buttons[7].pointerup(finger(1));
+    buttons[5].pointerup(finger(2));
+    tick(3);
+    assert.equal(state().fighters[seat].attack, seat ? 'uppercut' : 'blast');
+    tick(24);
+    assert.equal(elements.get('#move-name').textContent, seat ? 'Inferno Uppercut' : 'Brine Blast');
+    pad.buttons[8].pressed = true;
+    tick(3);
+    assert.equal(elements.get('#move-name').textContent, 'Ready');
+    assert.equal(state().fighters[1-seat].hp, 100);
+    pad.buttons[0].pressed = true;
+    tick(2);
+    pad.buttons[0].pressed = false;
+    press('KeyH');
+    tick(2);
+    assert.equal(state().fighters[seat].attack, seat ? 'surge' : 'dive');
+    tick(40);
+    assert.equal(elements.get('#move-name').textContent, seat ? 'Scoville Surge' : 'Dill Dive');
+    pad.buttons[8].pressed = false;
+    tick(1);
+  }
+});
+
+test('quick crouch + special taps belong to the correct fighter between frames in local play', () => {
+  const { elements, tick, state, keys, press } = startPrototype();
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  tick(95);
+  for (const [down, special] of [['KeyS', 'KeyH'], ['ArrowDown', 'KeyL']]) {
+    keys.keydown({ code: down, preventDefault() {} });
+    press(special);
+    keys.keyup({ code: down });
+  }
+  tick(2);
+  assert.equal(state().fighters[0].attack, 'blast');
+  assert.equal(state().fighters[1].attack, 'uppercut');
+});
