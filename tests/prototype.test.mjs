@@ -57,7 +57,7 @@ function startPrototype({ loading = false } = {}) {
       };
     },
   });
-  for (const filename of ['input.js', 'game.js']) {
+  for (const filename of ['combat.js', 'input.js', 'game.js']) {
     runInContext(readFileSync(new URL('../playtest/' + filename, import.meta.url), 'utf8'), context);
   }
 
@@ -82,6 +82,8 @@ function startPrototype({ loading = false } = {}) {
 
 test('the cabinet enables both start controls and mode only after wiring input', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const scripts = [...html.matchAll(/<script defer src="playtest\/([a-z]+\.js)"/g)].map(match => match[1]);
+  assert.deepEqual(scripts, ['combat.js', 'graphics.js', 'input.js', 'game.js']);
   const { elements } = startPrototype();
   for (const id of ['play', 'start', 'mode']) {
     assert.match(html, new RegExp('id="' + id + '"[^>]* disabled'));
