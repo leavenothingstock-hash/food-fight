@@ -1,11 +1,11 @@
 /* Combine keyboard, touch and standard gamepads for the arcade prototype. */
 function createFightInput({ onStart, onPause, onBlur, onReset }) {
   const keyboard = [
-    ['KeyA', 'KeyD', 'KeyW', 'KeyF', 'KeyG', 'KeyH', 'KeyR', 'KeyS'],
-    ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'ArrowDown'],
+    ['KeyA', 'KeyD', 'KeyW', 'KeyF', 'KeyG', 'KeyH', 'KeyR', 'KeyS', 'KeyT'],
+    ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'ArrowDown', 'KeyI'],
   ];
   const boundKeys = new Set(keyboard.flat());
-  const gamepadButtons = [14, 15, 0, 2, 3, 1, 4, 13];
+  const gamepadButtons = [14, 15, 0, 2, 3, 1, 4, 13, 5];
   const keys = new Set();
   const touches = new Map();
   // A fast jump or attack can begin and end between two simulation steps.
@@ -14,12 +14,13 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
   function padDown(pad) {
     return !!pad?.buttons[13]?.pressed || pad?.axes[1] > .5;
   }
+  const tapActions = [2, 3, 4, 5, 8];
   function tap(player, action, down = false) {
-    if (action < 2 || action > 5) return;
+    if (!tapActions.includes(action)) return;
     taps[player].add(action);
     // A thumb or key may release Down and its attack in the same frame.
     // Retain Down for a low strike or signature move, never by itself.
-    if (action >= 3 && (down || keys.has(keyboard[player][7]) ||
+    if (action >= 3 && action <= 5 && (down || keys.has(keyboard[player][7]) ||
         (player === 0 && [...touches.values()].some(button => button.dataset.action === '7')))) {
       taps[player].add(7);
     }
@@ -39,7 +40,7 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
   const directions = new Set(['0', '1', '7']);
   for (const button of document.querySelectorAll('.touch-pad [data-action]')) {
     button.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || button.getAttribute('aria-disabled') === 'true') return;
       event.preventDefault();
       button.setPointerCapture(event.pointerId);
       tap(0, Number(button.dataset.action));
@@ -117,7 +118,7 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
     // Remember newly pressed jump and attack buttons just like keyboard taps.
     for (let slot = 0; slot < slots.length; slot++) {
       let down = 0;
-      for (let action = 2; action <= 5; action++) {
+      for (const action of tapActions) {
         if (!slots[slot]?.buttons[gamepadButtons[action]]?.pressed) continue;
         const bit = 1 << action;
         down |= bit;
@@ -136,6 +137,9 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
 
   function read(player, singlePlayer) {
     const actions = keyboard[player].map((code) => Number(keys.has(code)));
+    // The Ultimate spends power only on a fresh press. A button held
+    // through a reset, pause or round break must never spend it again.
+    const ultimate = Number(taps[player].has(8));
     for (const index of taps[player]) actions[index] = 1;
     taps[player].clear();
     if (player === 0) {
@@ -153,6 +157,7 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
         if (pad.buttons[button]?.pressed) actions[i] = 1;
       });
     }
+    actions[8] = ultimate;
     return actions;
   }
 

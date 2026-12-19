@@ -16,6 +16,7 @@ body {
 }
 .cabinet {
   --chrome: 192px;
+  container-type: inline-size;
   --gutter: 16px;
   --sides: 0px;
   --arena: max(240px, calc((100svh - var(--chrome)) * 16 / 9));
@@ -62,16 +63,13 @@ summary { width: fit-content; }
 kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 0 .25em; color: #f6f4e4; }
 @media (max-width: 520px) {
   .cabinet { --gutter: 8px; }
-  .mode span { display: none; }
   .deck { gap: 5px 8px; padding: 6px; }
   .deck button, .deck select { padding: 4px 7px; font-size: .78rem; }
   #status { margin-left: 0; flex-basis: 100%; }
   .mission { font-size: .61rem; }
-  .mode { flex: 1 1 4rem; min-width: 0; }
-  #mode { width: 100%; max-width: 8.5rem; }
 }
 @media (any-pointer: coarse) {
-  .cabinet { --chrome: 302px; }
+  .cabinet { --chrome: 360px; }
   .touch-help { display: block; }
   .quick-keys { display: none; }
   .deck button, .deck select, #play { min-height: 42px; }
@@ -108,13 +106,28 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
     -webkit-tap-highlight-color: transparent;
   }
   .touch-fight button { background: #403129; }
+  #ultimate {
+    grid-column: 1 / -1;
+    min-height: 42px;
+    font-variant-numeric: tabular-nums;
+    background: #20272a;
+    color: var(--quiet);
+  }
+  #ultimate[aria-disabled="true"] { cursor: default; }
+  #ultimate[aria-disabled="false"] {
+    border-color: #fff1a6;
+    background: linear-gradient(120deg, #d5ef82, #ffd07b);
+    color: #182210;
+    box-shadow: 0 0 12px #f6d76c33;
+  }
+  #ultimate.held { border-color: #fff; color: #fff; background: #624e24; }
   .touch-pad button:hover:not(:disabled) { border-color: #43534d; }
   .touch-pad button.held { color: #172016; background: var(--accent); border-color: #eefabf; }
   .deck { border-top: 1px solid var(--line); margin-top: 6px; }
 }
 /* A shallow viewport can be a phone, a tablet or the arcade's embedded player. */
 @media (max-height: 640px), (max-width: 380px) {
-  .cabinet { --gutter: 8px; --chrome: 128px; padding-top: max(4px,env(safe-area-inset-top)); }
+  .cabinet { --gutter: 8px; --chrome: 153px; padding-top: max(4px,env(safe-area-inset-top)); }
   .marquee { align-items: center; margin-bottom: 5px; }
   .marquee > div { display: flex; align-items: baseline; gap: 8px; }
   .marquee h1 { font-size: clamp(1.18rem,4vw,1.45rem); white-space: nowrap; }
@@ -127,17 +140,16 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
   .mission { display: none; }
 }
 @media (max-width: 830px) {
-  .mode span { display: none; }
   .quick-keys { display: none; }
 }
 @media (any-pointer: coarse) and (max-height: 640px) {
-  .cabinet { --chrome: 247px; }
+  .cabinet { --chrome: 310px; }
 }
 @media (any-pointer: coarse) and (max-aspect-ratio: 4/5) and (min-height: 680px) {
   .touch-pad { gap: 7px; padding: 7px; }
   .touch-pad button { min-height: min(9svh, 86px); font-size: clamp(.78rem, 3.2vw, 1.05rem); }
 }
-/* In landscape keep the arena and all eight thumb targets above the deck. */
+/* In landscape keep the arena and all nine thumb targets above the deck. */
 @media (any-pointer: coarse) and (orientation: landscape) and (min-width: 475px) {
   .cabinet {
     --pad: clamp(110px, 13vw, 160px);
@@ -150,12 +162,12 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
     align-items: center;
   }
   .touch-pad { background: #101819; }
-  .touch-pad button { min-height: clamp(48px, 11svh, 80px); font-size: clamp(.66rem, 1.08vw, .88rem); }
+  .touch-move { align-self: stretch; height: 100%; max-height: 188px; margin-block: auto; }
+  .touch-pad button { min-height: clamp(42px, 11svh, 80px); font-size: clamp(.66rem, 1.08vw, .88rem); }
   .touch-move button:is([data-action="0"], [data-action="1"]) { font-size: 1rem; }
 }
 @media (any-pointer: coarse) and (orientation: landscape) and (min-width: 475px) and (max-height: 640px) {
-  .cabinet { --chrome: 134px; }
-  .mode span { display: none; }
+  .cabinet { --chrome: 158px; }
   #status { flex: 1; text-align: right; font-size: .72rem; }
 }
 #sound {
@@ -177,19 +189,6 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
   #arcade { font-size: .72rem; padding: 2px; }
 }
 
-/* Keep both actions and both selectors large enough for a finger. */
-@media (max-width: 469px) {
-  .actions { flex: 1 0 100%; }
-  .actions button, .mode select { flex: 1; }
-  .mode { flex: 3 1 0; }
-  .difficulty { flex: 2 1 0; }
-  #mode, #difficulty { width: 100%; max-width: none; }
-  .deck select { min-width: 0; }
-}
-@media (min-width: 470px) and (max-width: 830px) {
-  .deck { gap: 5px; }
-  .deck button, .deck select { padding-inline: 6px; }
-}
 @media (any-pointer: coarse) {
   /* Native WebKit menus can draw at text height even with a minimum size. */
   .mode { position: relative; }
@@ -248,45 +247,73 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
 }
 .deck:has(#feedback:not([hidden])) { gap: 5px 10px; }
 .deck:has(#feedback:not([hidden])) #start { color: var(--accent); font-weight: 750; }
-@media (max-width: 955px) {
-  .deck:has(#feedback:not([hidden])) .mode span { display: none; }
-}
-@media (max-width: 835px), (max-height: 550px) {
-  .deck:has(#feedback:not([hidden])) { gap: 4px 6px; }
-  .deck:has(#feedback:not([hidden])) .mode { flex: 1 1 0; min-width: 0; }
-  .deck:has(#feedback:not([hidden])) select { width: 100%; min-width: 0; max-width: none; }
-  .deck:has(#feedback:not([hidden])) .mode span { display: none; }
-  #feedback:not([hidden]) { flex: 1 0 100%; margin: 0; gap: 10px; }
+/* The usable width depends on the cabinet's height as well as the viewport.
+   Keep the stage selector wide enough for the longest name, Dam Good Pickle. */
+@container (max-width: 1000px) {
+  .mode span, .quick-keys { display: none; }
+  .deck, .deck:has(#feedback:not([hidden])) { gap: 4px 6px; padding: 5px; }
+  .deck button, .deck select { font-size: .76rem; padding-inline: 6px; }
+  .deck > .mode { flex: 1 1 0; min-width: 0; }
+  #status { flex-basis: 100%; }
+  .deck > .mode select { width: 100%; min-width: 0; }
+  #feedback:not([hidden]) { flex: 1 0 100%; margin: 0; gap: 8px; }
   #move-name { margin-right: auto; }
   #feedback:not([hidden]) + #status { font-size: .73rem; }
+  @media (any-pointer: coarse) { .deck select { padding-right: 21px; } }
 }
-@media (max-width: 469px) {
-  .deck:has(#feedback:not([hidden])) { gap: 4px; }
-  .deck:has(#feedback:not([hidden])) .mode { flex-grow: 1.2; }
-  .deck:has(#feedback:not([hidden])) .mode:first-of-type { flex-grow: 1; }
-  .deck:has(#feedback:not([hidden])) select { padding-left: 4px; font-size: clamp(.66rem, 3.35vw, .82rem); }
-  #feedback:not([hidden]) { font-size: .76rem; }
+@container (max-width: 550px) {
+  .deck, .deck:has(#feedback:not([hidden])) { gap: 4px; }
+  .actions { gap: 4px; }
+  .deck button, .deck select { font-size: .66rem; padding-inline: 3px; }
+  .deck > .mode:has(#mode) { flex-grow: 1.1; }
+  .deck > .opponent { flex-grow: 1.03; }
+  #feedback:not([hidden]) { font-size: .71rem; gap: 6px; }
+  @media (any-pointer: coarse) {
+    .deck select { padding-right: 16px; }
+    .mode::after { right: 7px; }
+  }
+}
+@container (max-width: 435px) {
+  .actions { flex: 1 0 100%; }
+  .actions button { flex: 1; }
+  .arena select { min-width: 42cqw; }
+  .deck button, .deck select { font-size: clamp(.66rem, 3.35cqw, .82rem); }
+  #status { margin-left: 0; flex-basis: 100%; }
+}
+@container (max-width: 280px) {
+  .deck select { padding-left: 2px; }
+  #feedback:not([hidden]) { font-size: .68rem; gap: 4px; }
 }
 @media (any-pointer: coarse) and (orientation: landscape) and (min-width: 475px) and (max-height: 640px) {
-  .cabinet:has(#feedback:not([hidden])) { --chrome: 158px; }
   #feedback:not([hidden]) { font-size: .74rem; line-height: 1.2; }
   #feedback:not([hidden]) + #status { font-size: .72rem; padding-top: 2px; line-height: 1.2; }
 }
 /* Reserve space for coaching on short arcade embeds and older phones. */
-@media (pointer: fine) and (max-height: 415px) and (max-width: 469px) {
-  .cabinet:has(#feedback:not([hidden])) { --chrome: 170px; }
-}
-@media (any-pointer: coarse) and (max-height: 500px) and (max-width: 474px) {
+@media (any-pointer: coarse) and (max-height: 580px) and (max-width: 474px) {
+  .cabinet { --arena: 480px; }
+  #play, #train { padding-inline: 8px; }
+  .screen { width: min(100%, max(211px, calc((100svh - 276px) * 16 / 9))); justify-self: center; }
   .cabinet:has(#feedback:not([hidden])) .screen {
-    width: min(100%, max(180px, calc((100svh - 300px) * 16 / 9)));
-    justify-self: center;
+    width: min(100%, max(162px, calc((100svh - 310px) * 16 / 9)));
   }
+  .touch-pad { gap: 3px; padding: 3px; }
+  .touch-pad button { min-height: 40px; }
+  #feedback:not([hidden]), #feedback:not([hidden]) + #status { line-height: 1.25; }
+  #feedback:not([hidden]) + #status { padding-top: 2px; }
 }
 @media (any-pointer: coarse) and (max-height: 270px) and (min-width: 475px) {
-  .cabinet:has(#feedback:not([hidden])) { --pad: 124px; --arena: 176px; }
+  .cabinet { --pad: 128px; --arena: 180px; }
+  .launch { gap: 4px; }
+  #play, #train { padding-inline: 6px; letter-spacing: 0; }
 }
-@media (any-pointer: coarse) and (max-height: 500px) and (max-width: 474px),
-  (any-pointer: coarse) and (max-height: 270px) {
-  .cabinet:has(#feedback:not([hidden])) .touch-pad { gap: 3px; padding: 3px; }
-  .cabinet:has(#feedback:not([hidden])) .touch-pad button { min-height: 42px; }
+@media (any-pointer: coarse) and (max-height: 580px) and (max-width: 474px),
+  (any-pointer: coarse) and (max-height: 310px) {
+  .touch-fight { gap: 3px; padding: 3px; }
+  .touch-fight button, #ultimate { min-height: clamp(27px, calc((100svh - 380px) / 3), 40px); }
+}
+
+@media (pointer: fine) and (max-height: 455px) {
+  .cabinet:has(#feedback:not([hidden])) { --chrome: 165px; }
+  .cabinet { --arena: max(470px, calc((100svh - var(--chrome)) * 16 / 9)); }
+  .screen { width: min(100%, calc((100svh - var(--chrome)) * 16 / 9)); margin-inline: auto; }
 }

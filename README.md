@@ -6,6 +6,8 @@ Open the **index.html at the repository root** to play Double-O-Dill against Her
 
 Choose **vs Computer** to fight as Dillin or **2 Players** to play together on one device. The first fighter to win two rounds takes the match. Each round lasts up to 99 seconds. The computer starts at **Normal**. Choose **Easy** for more reaction time, or **Hard** for tighter defense. You can change difficulty during play without restarting.
 
+Choose **Pickle Facility**, **Habanero HQ** or **Dam Good Pickle** in the arena menu next to Start. Preview a stage on the title screen, or change it during a match or drill without resetting the action. The floor and combat rules are the same in all three. Habanero HQ and Dam Good Pickle use original backgrounds generated with OpenAI ImageGen using the cabinet’s existing arena as a layout reference. The canvas adds embers and snowfall, which respect reduced motion.
+
 | Action | Dillin | Herr Habanero | Standard controller |
 |---|---|---|---|
 | Move | A, D | Left, Right | Left stick or D-pad |
@@ -15,6 +17,7 @@ Choose **vs Computer** to fight as Dillin or **2 Players** to play together on o
 | Heavy | G | K | Y / Triangle |
 | Special | H | L | B / Circle |
 | Block | R | U | LB / L1 |
+| Ultimate | T | I | RB / R1 |
 
 Press Enter to start or rematch. P or Escape pauses and resumes. On a controller, use Start or Menu. Switching away pauses an active fight until you resume it.
 
@@ -34,12 +37,24 @@ Walking into a rival stops you at contact. Hold toward them and jump to escape a
 | Special | Seed shot | Capsaicin Cannon |
 | Crouch + Special on the ground | Brine Blast pushes your rival back | Inferno Uppercut catches a jump |
 | Jump, then Special while airborne | Dill Dive | Scoville Surge |
+| Ultimate with full power | License to Dill | One Million Scoville |
 
-Stand and block to defend against the aerial specials or uppercut. Either guard stops the blast. At close range tap Punch and follow immediately with Heavy. Watch the combo counter for the number of hits and damage.
+Stand and block to defend against the aerial specials or uppercut. Either guard stops the blast. Get close and tap **Punch**, then **Heavy** for two hits and 20 damage. For three hits and 27 damage, tap **Punch** twice, then **Heavy**. Release between punches and press the next button within a quarter second. A block or miss breaks the chain. The counter shows connected hits and actual damage.
+
+### Power and Ultimates
+
+Each round starts at zero power. Earn two points for every point of damage you land with regular attacks, one point for each point of damage you take from a clean hit, or five points for blocking a hit. At 100, tap **Ultimate** on the ground. You spend the full meter on startup, even if the rival dodges, interrupts or blocks. Ultimates cannot refill your own meter.
+
+| Ultimate | Best range | Damage if all three hits land |
+|---|---|---|
+| Dillin’s License to Dill | Fire a seed volley and brine jet from up to half a stage away | 28 |
+| Habanero’s One Million Scoville | Step in close for a faster firestorm | 32 |
+
+Guard high or low to reduce the damage. Time a jump or get outside the attack’s range to dodge.
 
 ### Training
 
-Choose **Training** on the title screen or in the Mode menu. Pick either fighter and control them with the first keyboard layout, a connected controller or the touch buttons. **Stand** gives you a stationary rival and three practice goals. Try a two-hit combo, a grounded special and an aerial special. Change the rival to **Guard high**, **Guard low**, **Shoot** or **Jump** to practice counters.
+Choose **Training** on the title screen or in the Mode menu. Pick either fighter and control them with the first keyboard layout, a connected controller or the touch buttons. **Stand** gives you a stationary rival and five practice goals. Try the two-hit combo, both signature moves, the three-hit combo and your Ultimate. Training keeps your power full. An Ultimate can set your best hit count, but the combo drills require the actual punches. Change the rival to **Guard high**, **Guard low**, **Shoot** or **Jump** to practice counters.
 
 The timer is off and health refills automatically. Check the readout for your last hit and damage, plus your best combo length. **Reset**, Enter or the controller's View / Select button immediately resets the drill at its starting distance. Resetting or changing the rival keeps your best and goals. Changing fighter or leaving training clears them.
 
@@ -49,17 +64,17 @@ Choose **Sound off** in the header to turn effects on. The cabinet creates its o
 
 The touch controls operate Dillin or your selected training fighter. Slide your thumb between the arrows and Crouch. Use a second finger to jump, strike or block. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller.
 
-Run `node --test tests/prototype.test.mjs tests/combat.test.mjs tests/audio.test.mjs` to check the illustrated game. These tests cover combat, input replay, simulated controllers and touch events. `npm test` runs both games’ tests.
+Run `node --test tests/prototype.test.mjs tests/combat.test.mjs tests/audio.test.mjs tests/graphics.test.mjs` to check the illustrated game. These tests cover combat, input replay, simulated controllers and touch events. `npm test` runs both games’ tests.
 
 ### Replaying a fight
 
 The illustrated game loads `playtest/combat.js` before the renderer and browser controls. The same classic script runs without a DOM. Call `createFight(difficulty, seed)` for a new match. The default is `normal` with a fixed seed. The cabinet supplies a fresh unsigned 32 bit seed on each start. Call `stepFight(state, first, second)` once per 60 Hz simulation tick, including during intros and round breaks. Each call updates the state in place.
 
-Each seat uses eight bits. Combine the values for held buttons each tick. Zero releases all buttons. Use `null` for the second seat to enable the computer. The local controller also accepts eight values in the same order to preserve analog movement.
+Each seat uses nine bits. Combine the values for held buttons each tick. Zero releases all buttons. Use `null` for the second seat to enable the computer. The local controller also accepts nine values in the same order to preserve analog movement.
 
-| Left | Right | Jump | Punch | Heavy | Special | Block | Crouch |
-|---|---|---|---|---|---|---|---|
-| 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 |
+| Left | Right | Jump | Punch | Heavy | Special | Block | Crouch | Ultimate |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 |
 
 Save the state with `structuredClone` or JSON and record the next tick index alongside it. Restore that state and replay the same inputs from that tick using the same code revision. Record the starting seed, difficulty and any difficulty changes when replaying from inputs alone. Keep full numeric precision. The optional fourth argument `onBurst(x, y, color, count)` supplies cosmetic effects to the renderer. Omit it when replaying. Particle randomness and display timing stay outside combat.
 

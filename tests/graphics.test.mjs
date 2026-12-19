@@ -7,15 +7,17 @@ const source = ['combat', 'graphics'].map(name =>
   readFileSync(new URL('../playtest/' + name + '.js', import.meta.url), 'utf8')).join('\n');
 
 // Trace captions and sprite choices without a DOM or an audio device.
-function cabinet(withAttacks = true) {
+function cabinet(withAttacks = true, reduced = false) {
+  const images = [];
   class Image {
-    get naturalWidth() { return !withAttacks && this.src.includes('-attacks') ? 0 : 960; }
+    constructor() { images.push(this); }
+    get naturalWidth() { return this.loading ? 0 : !withAttacks && this.src.includes('-attacks') ? 0 : 960; }
   }
   const { paint, createTraining, createFight, stepFight, impact } = runInNewContext(
     source + '\n({ paint:createFightRenderer({}), createTraining, createFight, stepFight, impact:FIGHT_ATTACK_IMPACT })',
-    { Image, performance: { now: () => 500 } });
+    { Image, matchMedia: () => ({ matches: reduced }), performance: { now: () => 500 } });
   function draw(frame) {
-    const labels = [], art = [];
+    const labels = [], art = [], motes = [];
     let depth = 0;
     const ctx = new Proxy({
       save: () => depth++,
@@ -23,6 +25,10 @@ function cabinet(withAttacks = true) {
       measureText: value => ({ width: value.length * 14 }),
       fillText: value => labels.push(String(value)),
       drawImage: image => art.push(image.src),
+      ellipse: (...args) => {
+        assert.ok(args.every(n => typeof n !== 'number' || Number.isFinite(n)));
+        motes.push(args);
+      },
       createLinearGradient: () => ({ addColorStop() {} }),
     }, {
       get: (target, key) => target[key] ?? ((...args) => {
@@ -33,9 +39,9 @@ function cabinet(withAttacks = true) {
     paint(ctx, { ...frame, run: true, particles: [] });
     assert.equal(depth, 0);
     assert.equal(JSON.stringify(frame), before);
-    return { labels, art };
+    return { labels, art, motes };
   }
-  return { draw, createTraining, createFight, stepFight, impact };
+  return { draw, images, createTraining, createFight, stepFight, impact };
 }
 
 test('training names the active move and keeps both fighters visible while attack art loads', () => {
@@ -70,4 +76,67 @@ test('show damage only for a real combo and clear the counter after recovery', (
     for (let tick = 0; tick < 60; tick++) stepFight(frame);
     assert.ok(!draw(frame).labels.includes('HITS'));
   }
+});
+
+test('both meters use confirmed power and stay distinct from the health bars', () => {
+  const { draw, createFight } = cabinet();
+  const state = createFight();
+  const [a, b] = state.fighters;
+  a.meter = 73;
+  b.meter = 99;
+  const first = draw(state).labels;
+  assert.ok(first.includes('POWER 73') && first.includes('POWER 99'));
+  assert.ok(!first.includes('ULT READY'));
+  b.meter = 100;
+  assert.ok(draw(state).labels.includes('ULT FULL'));
+  state.delay = 0;
+  assert.ok(draw(state).labels.includes('ULT READY'));
+  b.stun = 8;
+  assert.ok(!draw(state).labels.includes('ULT READY'));
+  delete a.meter;
+  assert.ok(draw(state).labels.includes('POWER 0'));
+});
+
+test('ultimate captions and damage follow the actual move, even without the attack sheet', () => {
+  for (const withAttacks of [true, false]) {
+    const { draw, createTraining, stepFight } = cabinet(withAttacks);
+    for (const [id, caption, damage] of [[0, 'LICENSE TO DILL', 28], [1, 'ONE MILLION SCOVILLE', 32]]) {
+      const frame = createTraining(id);
+      for (let n = 1; n <= 82; n++) {
+        stepFight(frame, n === 1 ? 256 : 0);
+        const { labels, art } = draw(frame);
+        if (n < 50) assert.ok(labels.includes(caption));
+        if (n === 45) {
+          assert.ok(labels.includes('3') && labels.includes(damage + ' DMG'));
+          assert.equal(art.some(path => path.endsWith('-attacks.webp')), withAttacks);
+        }
+        if (n === 82) assert.ok(!labels.includes(caption));
+      }
+    }
+  }
+});
+
+test('load only requested arenas, with a fallback and no ambient motion if reduced', () => {
+  const { draw, images, createFight } = cabinet();
+  const frame = createFight();
+  const count = images.length;
+  const original = draw(frame);
+  assert.equal(original.art[0], 'playtest/arena.webp');
+  assert.equal(images.length, count);
+  frame.arena = 'unknown';
+  assert.equal(draw(frame).art[0], 'playtest/arena.webp');
+  assert.equal(images.length, count);
+  for (const name of ['hq', 'dam']) {
+    frame.arena = name;
+    const selected = draw(frame);
+    assert.equal(selected.art[0], 'playtest/' + name + '.webp');
+    const image = images.at(-1);
+    image.loading = true;
+    assert.equal(draw(frame).art[0], original.art[0]);
+    image.loading = false;
+    assert.equal(draw(frame).art[0], image.src);
+    const still = cabinet(true, true).draw(frame);
+    assert.ok(still.motes.length < selected.motes.length);
+  }
+  assert.equal(images.length, count + 2);
 });

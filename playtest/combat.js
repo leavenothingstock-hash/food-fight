@@ -4,9 +4,33 @@
  */
 'use strict';
 
+// The cabinet and room renderer share these timings and ranges. Each pulse
+// tests the current positions, so a jump, block or interruption can stop it.
+const FIGHT_ULTIMATES = {
+  license: {
+    end: 78,
+    phases: [
+      { t: 22, reach: 560, damage: 8, force: 3 },
+      { t: 32, reach: 580, damage: 8, force: 3 },
+      { t: 42, reach: 600, damage: 12, force: 15, lift: 6 },
+    ],
+  },
+  scoville: {
+    end: 74,
+    phases: [
+      { t: 17, reach: 310, damage: 9, force: 3 },
+      { t: 25, reach: 330, damage: 9, force: 3 },
+      { t: 33, reach: 350, damage: 14, force: 10, lift: 10 },
+    ],
+  },
+};
+const ULTIMATE_BUTTON = 256;
+const FULL_METER = 100;
 const FIGHT_ATTACK_IMPACT = Object.freeze({
   light: 6, heavy: 13, special: 18, low: 7, sweep: 15, overhead: 9,
   blast: 12, uppercut: 10, dive: 12, surge: 10,
+  license: FIGHT_ULTIMATES.license.phases[0].t,
+  scoville: FIGHT_ULTIMATES.scoville.phases[0].t,
 });
 const FIGHT_STRIKES = {
   light:    { reach: 115, damage: 7, level: 'mid', jab: true },
@@ -20,8 +44,8 @@ const FIGHT_STRIKES = {
   surge:    { reach: 110, damage: 12, level: 'high', recovery: 30, speed: 11 },
 };
 const FIGHT_TECHNIQUES = [
-  { ground: 'blast', air: 'dive' },
-  { ground: 'uppercut', air: 'surge' },
+  { ground: 'blast', air: 'dive', ultimate: 'license' },
+  { ground: 'uppercut', air: 'surge', ultimate: 'scoville' },
 ];
 const FIGHT_FLOOR = 426;
 
@@ -44,6 +68,7 @@ function resetFightRound(state) {
       jumpHeld: false,
       jumpBuffer: 0,
       hp: 100,
+      meter: 0,
       face: i ? -1 : 1,
       attack: '',
       t: 0,
@@ -52,6 +77,8 @@ function resetFightRound(state) {
       cd: 0,
       crouch: false,
       follow: '',
+      link: 0,
+      queuedHeavy: false,
       connected: false,
       heldAttack: 0,
       combo: 0,
@@ -77,7 +104,7 @@ function createTraining(seat = 0, dummy = 'idle') {
   const state = createFight();
   state.training = {
     seat: seat === 1 ? 1 : 0, dummy, ticks: 0, refill: 0,
-    lastAttack: '', lastDamage: 0, totalDamage: 0,
+    lastAttack: '', lastDamage: 0, totalDamage: 0, pair: false, triple: false,
   };
   setUpDrill(state);
   return state;
@@ -86,6 +113,7 @@ function createTraining(seat = 0, dummy = 'idle') {
 function setUpDrill(state) {
   const { training, fighters } = state;
   training.ticks = training.refill = 0;
+  fighters[training.seat].meter = FULL_METER;
   state.delay = state.noticeTicks = 0;
   state.notice = '';
   // Start close enough to practice a combo without moving. Leave space
@@ -123,10 +151,10 @@ function finishFightRound(state) {
 
 function fightActions(input) {
   // Local input arrays also carry analog stick strength. A digital input
-  // uses bits 0 through 7 for left, right, jump, punch, heavy, special, block, down.
+  // uses bits 0 through 8 for left, right, jump, punch, heavy, special, block, down, ultimate.
   if (Array.isArray(input)) return input;
   return [input & 1, (input >> 1) & 1, (input >> 2) & 1, (input >> 3) & 1,
-    (input >> 4) & 1, (input >> 5) & 1, (input >> 6) & 1, (input >> 7) & 1];
+    (input >> 4) & 1, (input >> 5) & 1, (input >> 6) & 1, (input >> 7) & 1, (input >> 8) & 1];
 }
 
 // Observe the published positions and animations, never the player's input.
@@ -143,7 +171,7 @@ function computerActions(state) {
   const skill = difficulty === 'easy' || difficulty === 'hard' ? FIGHT_CPU[difficulty] : FIGHT_CPU.normal;
   const brain = state.cpu ??= {
     seed: (state.seed + state.round * 79) >>> 0, history: [], wait: 0, plan: 0,
-    last: '', repeats: 0, idle: 0, notice: false,
+    last: '', repeats: 0, idle: 0, notice: false, brace: 0,
   };
   function chance(probability) {
     brain.seed = (Math.imul(brain.seed, 1664525) + 1013904223) >>> 0;
@@ -151,12 +179,20 @@ function computerActions(state) {
   }
   const { x, y, attack, t, block, crouch } = opponent;
   brain.history.push({
-    x, y, attack, t, block, crouch,
+    x, y, attack, t, block, crouch, combo: opponent.combo,
     shots: state.projectiles.filter(q => q.id === opponent.id).map(q => ({ x: q.x, vx: q.vx, y: q.y })),
   });
   if (brain.history.length > FIGHT_CPU.easy.delay) brain.history.shift();
   const seen = brain.history[brain.history.length - skill.delay];
   if (!seen) return 0;
+  // A jab is faster than the reaction delay. After seeing a three-hit
+  // Heavy finish, sometimes guard the next approach instead. A sweep
+  // can punish that read, or the player can wait it out.
+  if (brain.brace) brain.brace--;
+  if (difficulty !== 'easy' && seen.combo >= 3 && seen.attack === 'heavy' &&
+      seen.t === FIGHT_ATTACK_IMPACT.heavy && chance(difficulty === 'hard' ? 0.85 : 0.45)) {
+    brain.brace = 150;
+  }
   // Decide once per visible windup. Repeated moves become easier to read,
   // even on Normal. An idle beat or a different attack breaks the pattern.
   if (seen.t === 1) {
@@ -185,6 +221,10 @@ function computerActions(state) {
   }
   if (seen.y < FIGHT_FLOOR - 20 && distance < 130 && !me.cd && difficulty !== 'easy') return down | special;
   if (brain.notice || predictable) {
+    const phases = FIGHT_ULTIMATES[seen.attack]?.phases;
+    const finale = phases?.[phases.length - 1];
+    if (finale && distance < finale.reach && untilImpact < 9 &&
+        seen.t + skill.delay - 1 <= finale.t) return guard;
     // Forecast the crossing from what was visible a moment ago. Duck
     // through the tail of the shot. Once close, counter with a low strike.
     const incoming = seen.shots.some(q => {
@@ -200,6 +240,10 @@ function computerActions(state) {
       return guard | (low ? down : 0);
     }
   }
+  if (brain.brace && distance < 165 && !seen.crouch && seen.y === FIGHT_FLOOR) {
+    if (seen.attack !== 'light' || me.cd) return guard;
+    return me.meter === FULL_METER ? ULTIMATE_BUTTON : heavy;
+  }
   if (brain.wait > 0) {
     brain.wait--;
     return brain.plan;
@@ -209,6 +253,8 @@ function computerActions(state) {
   // Committed attacks use the same controls, recovery and damage as a person.
   if (me.cd) return distance > 120 ? toward : 0;
   if (!predictable && chance(skill.mistake)) return 0;
+  if (difficulty !== 'easy' && me.meter === FULL_METER && !seen.block && !(predictable && brain.last === 'special') &&
+      seen.y === FIGHT_FLOOR && distance < 275) return ULTIMATE_BUTTON;
   if (distance < 136) {
     if (seen.block) {
       if (seen.crouch) return distance < 115 ? jump | heavy : toward;
@@ -227,21 +273,23 @@ function computerActions(state) {
 const LEFT_EDGE = 48, RIGHT_EDGE = 912, BODY_WIDTH = 75;
 const limit = (v, low, high) => Math.max(low, Math.min(high, v));
 
-function fightAttack(id, airborne, input) {
+function fightAttack(id, airborne, input, meter = 0) {
   const actions = fightActions(input);
-  return attackInput(id, actions, airborne, attackButtons(actions));
+  return attackInput(id, actions, airborne, attackButtons(actions), meter);
 }
 
 function attackButtons(input) {
-  return (input[3] ? 8 : 0) | (input[4] ? 16 : 0) | (input[5] ? 32 : 0);
+  return (input[3] ? 8 : 0) | (input[4] ? 16 : 0) | (input[5] ? 32 : 0) |
+    (input[8] ? ULTIMATE_BUTTON : 0);
 }
 
-function attackInput(id, input, airborne, buttons) {
+function attackInput(id, input, airborne, buttons, meter = 0) {
+  if ((buttons & ULTIMATE_BUTTON) && !airborne && meter === FULL_METER) return FIGHT_TECHNIQUES[id].ultimate;
   if (buttons & 32) {
     const moves = FIGHT_TECHNIQUES[id];
     return airborne ? moves.air : input[7] ? moves.ground : 'special';
   }
-  if (airborne && buttons) return 'overhead';
+  if (airborne && (buttons & (8 | 16))) return 'overhead';
   if (buttons & 16) return input[7] ? 'sweep' : 'heavy';
   if (buttons & 8) return input[7] ? 'low' : 'light';
   return '';
@@ -250,11 +298,14 @@ function attackInput(id, input, airborne, buttons) {
 function attackMotion(f, rivalX) {
   const move = FIGHT_STRIKES[f.attack];
   if (f.attack === 'uppercut' && f.t === FIGHT_ATTACK_IMPACT.uppercut) f.vy = -8;
-  if (!move?.speed || f.t >= FIGHT_ATTACK_IMPACT[f.attack]) return;
+  // Step into the second jab and its finisher to follow the rival's recoil.
+  const speed = f.link === 1 && f.attack === 'light' ? 6.5 :
+    f.link === 2 && f.attack === 'heavy' ? 2 : move?.speed;
+  if (!speed || f.t >= FIGHT_ATTACK_IMPACT[f.attack]) return;
   // A rushing fighter stops at striking distance. Clamping their own travel
   // keeps this from shoving a defender or flying over their head up close.
   const room = (rivalX - f.x) * f.face - BODY_WIDTH;
-  f.vx = f.face * limit(room, 0, move.speed);
+  f.vx = f.face * limit(room, 0, speed);
   if (f.attack === 'dive' && f.t >= 5) f.vy = Math.max(9, f.vy);
   if (f.attack === 'surge') f.vy = limit(f.vy, -8, 3);
 }
@@ -299,6 +350,8 @@ function stepFight(state, first = 0, second = 0, onBurst) {
     if (!state.delay && drill) {
       resetFightRound(state);
       setUpDrill(state);
+      // A held Ultimate cannot loop across the dummy's knockout reset.
+      if (fightActions(first)[8]) state.fighters[drill.seat].heldAttack = ULTIMATE_BUTTON;
     } else if (!state.delay && state.roundComplete) {
       state.round++;
       resetFightRound(state);
@@ -331,6 +384,11 @@ function stepFight(state, first = 0, second = 0, onBurst) {
       f.follow = '';
       f.heldAttack = 0;
     }
+    if (f.meter === undefined) {
+      f.meter = drill?.seat === i ? FULL_METER : 0;
+      f.link = 0;
+      f.queuedHeavy = false;
+    }
     if (f.comboTicks && --f.comboTicks === 0) f.combo = f.comboDamage = 0;
     const buttons = attackButtons(input);
     const pressed = buttons & ~f.heldAttack;
@@ -348,20 +406,31 @@ function stepFight(state, first = 0, second = 0, onBurst) {
       }
       const airborne = !grounded || f.vy < 0;
       if (FIGHT_STRIKES[f.attack]?.jab && f.t <= 15) {
-        // Buffer one deliberate follow-up. A held button, blocked jab or
-        // missed punch never shortens recovery. Finishers cannot chain again.
-        if (pressed & (16 | 32)) f.follow = attackInput(f.id, input, false, pressed);
+        // One extra standing jab is allowed. Keep a fast Heavy pressed
+        // after it, even if the first jab is still winding up. Each link
+        // requires a fresh press AND a confirmed, unblocked hit.
+        if (f.follow === 'light' && (pressed & 16) && !input[7]) f.queuedHeavy = true;
+        else if (!f.follow && (pressed & (16 | 32))) f.follow = attackInput(f.id, input, false, pressed);
+        else if (!f.follow && f.attack === 'light' && !f.link && (pressed & 8) && !input[7]) f.follow = 'light';
         if (f.connected && f.follow) {
+          f.link = f.attack === 'light' ? f.link + 1 : 0;
           f.attack = f.follow;
-          f.follow = '';
+          f.follow = f.queuedHeavy ? 'heavy' : '';
+          f.queuedHeavy = false;
           f.connected = false;
           f.t = 0;
         }
       } else if (!f.attack && !f.cd && !f.block && buttons) {
-        f.attack = attackInput(f.id, input, airborne, buttons);
+        // An Ultimate needs a new press, even in Training. Commit the
+        // meter on startup so a miss or an interruption still costs it.
+        const start = (buttons & ~ULTIMATE_BUTTON) | (pressed & ULTIMATE_BUTTON);
+        f.attack = attackInput(f.id, input, airborne, start, f.meter);
+        if (FIGHT_ULTIMATES[f.attack] && !drill) f.meter = 0;
         f.t = 0;
         f.connected = false;
         f.follow = '';
+        f.link = 0;
+        f.queuedHeavy = false;
       }
       // A tapped low stays low through recovery. Neither crouching nor
       // low guard changes the horizontal space occupied by either fighter.
@@ -372,8 +441,9 @@ function stepFight(state, first = 0, second = 0, onBurst) {
       f.vx = f.crouch ? 0 : f.vx + limit(target - f.vx, -acceleration, acceleration);
       attackMotion(f, before[1-i]);
     } else f.vx *= 0.82;
-    const recovery = FIGHT_STRIKES[f.attack]?.recovery ?? 23;
-    if (f.attack && ++f.t > FIGHT_ATTACK_IMPACT[f.attack] + recovery) {
+    const end = FIGHT_ULTIMATES[f.attack]?.end ??
+      (FIGHT_ATTACK_IMPACT[f.attack] + (FIGHT_STRIKES[f.attack]?.recovery ?? 23));
+    if (f.attack && ++f.t > end) {
       f.attack = '';
       f.cd = 7;
     }
@@ -387,20 +457,22 @@ function stepFight(state, first = 0, second = 0, onBurst) {
   for (const f of fighters) {
     const e = fighters[1 - f.id];
     if (!f.attack) f.face = e.x > f.x ? 1 : -1;
-    if (f.t !== FIGHT_ATTACK_IMPACT[f.attack]) continue;
+    const ultimate = FIGHT_ULTIMATES[f.attack];
+    const phase = ultimate?.phases.find(p => p.t === f.t);
+    if (!phase && f.t !== FIGHT_ATTACK_IMPACT[f.attack]) continue;
     if (f.attack === 'special') {
       const x = f.x + f.face * 44, y = f.y - 105;
       projectiles.push({ x, y, vx: f.face * 8, id: f.id, life: 85 });
       onBurst?.(x, y, f.id ? '#ff7842' : '#dfff75', 8);
     } else {
       const ahead = (e.x - f.x) * f.face;
-      const move = FIGHT_STRIKES[f.attack];
+      const move = phase || FIGHT_STRIKES[f.attack];
       const height = e.y - f.y;
       const connects = f.attack === 'uppercut' ? height >= -155 && height < 24 :
         move.level === 'low' ? Math.abs(height) < 24 :
         move.level === 'high' ? height >= -30 && height <= 155 : Math.abs(height) < 75;
       if (ahead >= 0 && ahead < move.reach && connects)
-        strikes.push({ target: e, direction: f.face, name: f.attack, ...move });
+        strikes.push({ target: e, direction: f.face, name: f.attack, link: f.link, level: 'mid', ...move });
     }
   }
   // Sample every collision before changing health, pose or round state.
@@ -419,16 +491,23 @@ function stepFight(state, first = 0, second = 0, onBurst) {
   for (const f of fighters) {
     const attacker = fighters[1 - f.id];
     let damage = 0, force = 0, lift = 0, hits = 0, cleanDamage = 0, jab = false;
+    let chargeDamage = 0, guards = 0;
     for (const hit of strikes) {
       if (hit.target !== f) continue;
       const blocked = f.block && f.y === FIGHT_FLOOR &&
         (hit.level === 'mid' || (hit.level === 'low' ? f.crouch : !f.crouch));
       const dealt = blocked ? Math.ceil(hit.damage / 5) : hit.damage;
-      if (!blocked) {
+      if (blocked) guards++;
+      else {
         hits++;
         cleanDamage += dealt;
+        if (!FIGHT_ULTIMATES[hit.name]) chargeDamage += dealt;
         lift = Math.max(lift, hit.lift ?? (dealt > 10 ? 4 : 0));
         if (hit.jab) jab = true;
+        if (drill && drill.seat === attacker.id && hit.name === 'heavy' && hit.link) {
+          drill.pair = true;
+          if (hit.link === 2) drill.triple = true;
+        }
       }
       if (drill && drill.seat === attacker.id) drill.lastAttack = hit.name;
       damage += dealt;
@@ -443,6 +522,11 @@ function stepFight(state, first = 0, second = 0, onBurst) {
         drill.lastDamage = Math.min(f.hp, damage);
         drill.totalDamage += drill.lastDamage;
       }
+    } else {
+      // Only real contact builds power. Ultimates cannot pay for
+      // themselves, and a block rewards the defender alone.
+      attacker.meter = Math.min(FULL_METER, attacker.meter + 2 * Math.min(f.hp, chargeDamage));
+      f.meter = Math.min(FULL_METER, f.meter + Math.min(f.hp, cleanDamage) + 5 * guards);
     }
     // Count actual hitstun chains, not two hits merely close together on
     // the clock. The displayed total lingers for one second after the hit.
@@ -463,6 +547,8 @@ function stepFight(state, first = 0, second = 0, onBurst) {
     f.attack = '';
     f.connected = false;
     f.follow = '';
+    f.link = 0;
+    f.queuedHeavy = false;
     f.t = 0;
   }
   if (drill) {
