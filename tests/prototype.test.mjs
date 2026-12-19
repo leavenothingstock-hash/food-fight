@@ -14,7 +14,7 @@ function startPrototype({ loading = false } = {}) {
   const elements = new Map();
   const keys = {};
   const documentEvents = {};
-  const buttons = Array.from({ length: 7 }, (_, action) => {
+  const buttons = Array.from({ length: 8 }, (_, action) => {
     const classes = new Set();
     return {
       dataset: { action: String(action) },
@@ -257,7 +257,7 @@ test('short controller taps between simulation steps work on either seat', () =>
     tick(2, 120);
     const [a, b] = state().fighters;
     assert.ok(a.y < 426);
-    assert.equal(a.attack, mode === 'ai' ? 'heavy' : '');
+    assert.equal(a.attack, mode === 'ai' ? 'overhead' : '');
     assert.equal(b.attack, mode === 'ai' ? '' : 'heavy');
     assert.equal(a.x, 220);
     if (mode === 'local') assert.equal(b.x, 740);
@@ -347,14 +347,20 @@ test('the last hit locks the round score and Enter starts a fresh match after tw
   const { elements, tick, state, press } = startPrototype();
   elements.get('#mode').onchange({ target: { value: 'local' } });
   tick(95);
+  const [a, b] = state().fighters;
+  a.hp = b.hp = 1;
+  state().projectiles.push(
+    { id: 1, x: a.x + 8, vx: -8, y: 326, life: 1 },
+    { id: 0, x: b.x - 8, vx: 8, y: 326, life: 1 },
+  );
+  tick(2);
+  assert.equal(a.score + b.score, 0);
+  assert.equal(a.hp + b.hp, 0);
+  assert.match(elements.get('#status').textContent, /Draw/);
+  tick(250);
   for (let i = 0; i < 2; i++) {
-    const [a, b] = state().fighters;
     a.hp = b.hp = 1;
-    // Two shots arrive on the same tick. The first KO must end combat.
-    state().projectiles.push(
-      { id: 1, x: a.x + 8, vx: -8, y: 326, life: 1 },
-      { id: 0, x: b.x - 8, vx: 8, y: 326, life: 1 },
-    );
+    state().projectiles.push({ id: 0, x: b.x - 8, vx: 8, y: 326, life: 1 });
     tick(2);
     assert.equal(b.hp, 0);
     assert.equal(a.hp, 1);
@@ -370,4 +376,96 @@ test('the last hit locks the round score and Enter starts a fresh match after tw
   assert.equal(state().round, 1);
   assert.equal(state().fighters[0].score, 0);
   assert.equal(state().ended, false);
+});
+
+test('difficulty changes preserve an active round and disappear for two players', () => {
+  const { elements, tick, state, press, art } = startPrototype({ loading: true });
+  const level = elements.get('#difficulty');
+  assert.ok(level.disabled);
+  art.onReady();
+  assert.equal(level.disabled, false);
+  level.value = 'hard';
+  level.onchange();
+  tick(1);
+  assert.equal(state().run, false);
+  press('Enter');
+  tick(150);
+  assert.equal(state().difficulty, 'hard');
+  level.value = 'easy';
+  level.onchange();
+  tick(1);
+  assert.equal(state().difficulty, 'easy');
+  assert.equal(state().timer, 98);
+  const mode = elements.get('#mode');
+  mode.onchange({ target: { value: 'local' } });
+  assert.ok(elements.get('.difficulty').hidden);
+  mode.onchange({ target: { value: 'ai' } });
+  assert.equal(elements.get('.difficulty').hidden, false);
+});
+
+test('both keyboard layouts can duck, guard low and tap a low jab or sweep between steps', () => {
+  const { elements, keys, tick, state, press } = startPrototype();
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  tick(95);
+  const down = code => keys.keydown({ code, preventDefault() {} });
+  const up = code => keys.keyup({ code });
+  ['KeyS', 'KeyR', 'ArrowDown', 'KeyU'].forEach(down);
+  tick(5);
+  const [a, b] = state().fighters;
+  assert.ok(a.crouch && b.crouch && a.block && b.block);
+  up('KeyR');
+  up('KeyU');
+  press('KeyF');
+  press('KeyK');
+  up('KeyS');
+  up('ArrowDown');
+  tick(2);
+  assert.equal(a.attack, 'low');
+  assert.equal(b.attack, 'sweep');
+  tick(70);
+  assert.ok(!a.crouch && !b.crouch);
+});
+
+test('touch slides into a low guard and back out without dropping the other thumb', () => {
+  const { elements, tick, state, buttons } = startPrototype();
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  tick(95);
+  const finger = pointerId => ({ pointerId, button: 0, preventDefault() {} });
+  const [left, right, , , heavy, , block, duck] = buttons;
+  left.pointerdown(finger(2));
+  block.pointerdown(finger(3));
+  left.pointermove({ pointerId: 2, clientX: 7 });
+  tick(2);
+  const [a] = state().fighters;
+  assert.ok(a.crouch && a.block && duck.held() && !left.held());
+  left.pointermove({ pointerId: 2, clientX: 1 });
+  tick(2);
+  assert.ok(!a.crouch && a.block && !duck.held() && right.held());
+  left.pointercancel(finger(2));
+  block.pointerup(finger(3));
+  duck.pointerdown(finger(4));
+  heavy.pointerdown(finger(5));
+  duck.pointerup(finger(4));
+  heavy.pointerup(finger(5));
+  tick(2);
+  assert.equal(a.attack, 'sweep');
+  tick(65);
+  assert.ok(!a.crouch);
+});
+
+test('down on a controller stick and a D-pad each select crouch on their own seat', () => {
+  const { pads, elements, tick, state } = startPrototype();
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  pads.push(makePad(0), makePad(1));
+  tick(95);
+  pads[0].axes[1] = .7;
+  pads[1].buttons[13].pressed = true;
+  tick(2);
+  const [a, b] = state().fighters;
+  assert.ok(a.crouch && b.crouch);
+  pads[0].axes[1] = .2;
+  pads[1].buttons[2].pressed = true;
+  tick(2);
+  assert.equal(a.crouch, false);
+  assert.equal(b.attack, 'low');
 });

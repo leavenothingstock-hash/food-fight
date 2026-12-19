@@ -1,4 +1,4 @@
-/* Rendering for the standalone arcade prototype. Simulation lives in game.js. */
+/* Rendering for the standalone arcade prototype. Simulation lives in combat.js. */
 function createFightRenderer({ onReady, onError, onRefresh }) {
   const W = 960;
   const H = 540;
@@ -109,9 +109,115 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.restore();
   }
 
+  // Articulated knees and boots let the stance drop while the soles stay
+  // planted. Draw in the fighter's local coordinates, facing right.
+  function bentLeg(c, pepper, hipX, hipY, kneeX, kneeY, footX, shoeAngle) {
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    c.beginPath();
+    c.moveTo(hipX, hipY);
+    c.lineTo(kneeX, kneeY);
+    c.lineTo(footX, -11);
+    c.strokeStyle = '#070609';
+    c.lineWidth = 25;
+    c.stroke();
+    c.lineWidth = 21;
+    const fabric = c.createLinearGradient(kneeX, kneeY - 11, kneeX, -1);
+    fabric.addColorStop(0, '#111014');
+    fabric.addColorStop(.25, pepper ? '#574e51' : '#45313f');
+    fabric.addColorStop(.47, pepper ? '#342b31' : '#2b202c');
+    fabric.addColorStop(.85, '#140f13');
+    c.strokeStyle = fabric;
+    c.stroke();
+    c.beginPath();
+    c.moveTo(hipX, hipY - 5);
+    c.lineTo(kneeX, kneeY - 6);
+    c.lineTo(footX, -16);
+    c.lineWidth = 2;
+    c.strokeStyle = pepper ? '#b93627' : '#604554';
+    c.stroke();
+    c.save();
+    c.translate(footX, -10);
+    c.rotate(shoeAngle);
+    // The boot and its highlights are taken from the planted stance.
+    if (footX < 0) c.scale(-1, 1);
+    if (pepper) c.drawImage(fighters, 234, 709, 80, 54, -12, -15, 38, 26);
+    else c.drawImage(fighters, 222, 318, 91, 48, -12, -13, 44, 24);
+    c.restore();
+  }
+
+  function duck(c, f) {
+    const pepper = f.id === 1;
+    const sweeping = f.attack === 'sweep';
+    const age = f.t - FIGHT_ATTACK_IMPACT[f.attack];
+    const jab = f.attack === 'low' && age >= -1 && age <= 5;
+    // Uncoil into the sweep, hold contact four frames, then tuck the foot.
+    const reach = sweeping ? Math.max(0, Math.min(1, (age + 5) / 5, (14 - age) / 10)) : 0;
+    const brace = sweeping && age < -5;
+    const x = jab ? 2 : brace ? -35 : -23 + reach * 14;
+    const y = -20 + 2 * reach;
+    c.save();
+    c.translate(f.x, f.y);
+    c.scale(f.face, 1);
+    if (f.stun > 10) c.filter = 'brightness(1.22)';
+    bentLeg(c, pepper, x + 9, y, 30 + reach * 24, -34 + reach * 21, 30 + reach * 74, -reach * .37);
+    bentLeg(c, pepper, x - 8, y, -25, -13, -51, .13);
+
+    // Pivot each painted torso at the belt. Keep the eyes and hands intact.
+    const pose = poses[jab ? 1 : f.block || brace ? 2 : 0];
+    const row = rows[f.id];
+    const belt = pepper ? 281 : 249;
+    const scale = pepper ? .32 : .355;
+    c.save();
+    c.translate(x, y);
+    c.rotate(jab ? .32 : f.block ? .44 : .55 - reach * .36);
+    c.drawImage(fighters, pose.left, row.top, pose.width, belt,
+      -pose.anchor * scale, -belt * scale, pose.width * scale, belt * scale);
+    c.restore();
+
+    if (f.block || (sweeping && age < 14)) {
+      c.beginPath();
+      if (f.block) c.ellipse(13, -54, 52, 44, 0, -.93, .93);
+      else c.ellipse(26, -16, 35 + reach * 77, 15, -.03, -.78, 1.68);
+      c.strokeStyle = f.block ? '#95f1ff' : palette[f.id];
+      c.lineWidth = f.block || reach ? 5 : 3;
+      c.globalAlpha = f.block ? .85 : .36 + reach * .6;
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function overhead(c, f) {
+    // Bring the fist down in an arc. Angle is measured from the shoulder.
+    const age = f.t - FIGHT_ATTACK_IMPACT.overhead;
+    const drop = Math.max(0, Math.min(1, (age + 4) / 5, (12 - age) / 6));
+    const pose = poses[age < -3 ? 2 : 1];
+    const row = rows[f.id];
+    c.save();
+    c.translate(f.x, f.y - 99);
+    c.scale(f.face, 1);
+    c.lineCap = 'round';
+    c.strokeStyle = palette[f.id];
+    c.lineWidth = 6;
+    c.globalAlpha = .5 + drop * .5;
+    c.beginPath();
+    c.ellipse(10, 8, 90, 100, 0, -1.4 + drop, -.65 + drop * 1.95);
+    c.stroke();
+    c.globalAlpha = 1;
+    c.rotate(-.35 + 1.47 * drop);
+    c.drawImage(fighters, pose.left, row.top, pose.width, row.height,
+      -pose.anchor * row.scale, 99 - row.baseline * row.scale,
+      pose.width * row.scale, row.height * row.scale);
+    c.restore();
+  }
+
   function fighter(c, f, time, paused) {
     const airborne = GROUND - f.y;
     oval(c, f.x, GROUND + 4, Math.max(26, 61 - airborne * .24), 8, airborne ? '#05090b64' : '#05090bb0');
+    if (f.crouch && fighters.naturalWidth) return duck(c, f);
+    if (f.attack === 'overhead' && f.t <= FIGHT_ATTACK_IMPACT.overhead + 11 && fighters.naturalWidth) {
+      return overhead(c, f);
+    }
     const walk = walks[f.id];
     if (f.walking && walk.naturalWidth) {
       // Travel is signed relative to facing so retreating runs the steps in reverse.
@@ -230,7 +336,16 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
         c.stroke();
       }
       c.restore();
-      text(c, names[i], edge, 68, 17, palette[i], i === 0 ? 'left' : 'right');
+      const align = i === 0 ? 'left' : 'right';
+      text(c, names[i], edge, 68, 17, palette[i], align);
+      const cue = f.attack === 'overhead' ? 'OVERHEAD' : f.attack === 'low' ? 'LOW JAB' :
+        f.attack === 'sweep' ? 'SWEEP' : f.block ? (f.crouch ? 'LOW BLOCK' : 'BLOCK') :
+        f.crouch ? 'DUCK' : '';
+      if (cue) {
+        c.fillStyle = '#060c0de8';
+        c.fillRect(i === 0 ? edge - 5 : edge - 134, 79, 139, 30);
+        text(c, cue, edge, 101, 20, f.block ? '#a4edff' : '#fff4d6', align);
+      }
     }
     c.fillStyle = '#10191de8';
     c.strokeStyle = '#e7d7ac90';

@@ -1,18 +1,28 @@
 /* Combine keyboard, touch and standard gamepads for the arcade prototype. */
 function createFightInput({ onStart, onPause, onBlur }) {
   const keyboard = [
-    ['KeyA', 'KeyD', 'KeyW', 'KeyF', 'KeyG', 'KeyH', 'KeyR'],
-    ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyJ', 'KeyK', 'KeyL', 'KeyU'],
+    ['KeyA', 'KeyD', 'KeyW', 'KeyF', 'KeyG', 'KeyH', 'KeyR', 'KeyS'],
+    ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'ArrowDown'],
   ];
   const boundKeys = new Set(keyboard.flat());
-  const gamepadButtons = [14, 15, 0, 2, 3, 1, 4];
+  const gamepadButtons = [14, 15, 0, 2, 3, 1, 4, 13];
   const keys = new Set();
   const touches = new Map();
   // A fast jump or attack can begin and end between two simulation steps.
   // Latch just that press. Motion and block always follow the live hold.
   const taps = [new Set(), new Set()];
-  function tap(player, action) {
-    if (action >= 2 && action <= 5) taps[player].add(action);
+  function padDown(pad) {
+    return !!pad?.buttons[13]?.pressed || pad?.axes[1] > .5;
+  }
+  function tap(player, action, down = false) {
+    if (action < 2 || action > 5) return;
+    taps[player].add(action);
+    // A thumb or key may release Down and its attack in the same frame.
+    // Preserve this one low attack, never a crouch by itself.
+    if ((action === 3 || action === 4) && (down || keys.has(keyboard[player][7]) ||
+        (player === 0 && [...touches.values()].some(button => button.dataset.action === '7')))) {
+      taps[player].add(7);
+    }
   }
   function clearTaps() { taps.forEach((set) => set.clear()); }
   const slots = [null, null];
@@ -26,6 +36,7 @@ function createFightInput({ onStart, onPause, onBlur }) {
     if (![...touches.values()].includes(button)) button.classList.remove('held');
   }
 
+  const directions = new Set(['0', '1', '7']);
   for (const button of document.querySelectorAll('.touch-pad [data-action]')) {
     button.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
@@ -35,13 +46,13 @@ function createFightInput({ onStart, onPause, onBlur }) {
       touches.set(event.pointerId, button);
       button.classList.add('held');
     });
-    // Pointer capture keeps the release reliable. Hit-test only the two
+    // Pointer capture keeps the release reliable. Hit-test only the three
     // direction buttons so the other thumb can continue attacking.
-    if (Number(button.dataset.action) < 2) {
+    if (directions.has(button.dataset.action)) {
       button.addEventListener('pointermove', (event) => {
         if (!touches.has(event.pointerId)) return;
         const next = document.elementFromPoint(event.clientX, event.clientY);
-        if (!['0', '1'].includes(next?.dataset?.action) || next === touches.get(event.pointerId)) return;
+        if (!directions.has(next?.dataset?.action) || next === touches.get(event.pointerId)) return;
         releaseTouch(event.pointerId);
         touches.set(event.pointerId, next);
         next.classList.add('held');
@@ -110,7 +121,7 @@ function createFightInput({ onStart, onPause, onBlur }) {
         if (!slots[slot]?.buttons[gamepadButtons[action]]?.pressed) continue;
         const bit = 1 << action;
         down |= bit;
-        if (!(padPresses[slot] & bit)) tap(singlePlayer ? 0 : slot, action);
+        if (!(padPresses[slot] & bit)) tap(singlePlayer ? 0 : slot, action, padDown(slots[slot]));
       }
       padPresses[slot] = down;
     }
@@ -130,6 +141,7 @@ function createFightInput({ onStart, onPause, onBlur }) {
     const pads = singlePlayer ? slots : [slots[player]];
     for (const pad of pads) {
       if (!pad) continue;
+      if (padDown(pad)) actions[7] = 1;
       const axis = pad.axes[0] || 0;
       const stick = Math.sign(axis) * Math.max(0, (Math.abs(axis) - 0.24) / 0.76);
       actions[0] = Math.max(actions[0], -stick);
