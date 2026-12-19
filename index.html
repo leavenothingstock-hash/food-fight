@@ -35,6 +35,7 @@
       </section>
       <div class="touch-pad touch-move" role="group" aria-label="Player one movement">
         <button type="button" data-action="2">Jump</button>
+        <button type="button" data-action="7">Crouch</button>
         <button type="button" data-action="0" aria-label="Move left">◀</button>
         <button type="button" data-action="1" aria-label="Move right">▶</button>
       </div>
@@ -51,25 +52,34 @@
         <button type="button" id="pause" disabled>Pause</button>
       </div>
       <label class="mode"><span>Mode</span>
-        <select id="mode" disabled>
+        <select id="mode" aria-label="Mode" disabled>
           <option value="ai">vs Computer</option>
           <option value="local">2 Players</option>
+        </select>
+      </label>
+      <label class="mode difficulty"><span>Difficulty</span>
+        <select id="difficulty" aria-label="Computer difficulty" disabled>
+          <option value="easy">Easy</option>
+          <option value="normal" selected>Normal</option>
+          <option value="hard">Hard</option>
         </select>
       </label>
       <p id="status" role="status">First to two rounds wins!</p>
     </div>
     <p class="quick-keys">
-      <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Special · <kbd>R</kbd> Block · <kbd>P</kbd> Pause
+      <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>S</kbd> Crouch · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Special · <kbd>R</kbd> Block · <kbd>P</kbd> Pause
     </p>
     <details class="controls">
-      <summary>Controls</summary>
+      <summary>Controls &amp; moves</summary>
       <div class="bindings">
         <p><kbd>Enter</kbd> Start or rematch · <kbd>P</kbd> Pause or resume · First to two rounds wins.</p>
+        <p><strong>Crouch</strong> Hold down to duck shots. Add Punch for a low jab or Heavy for a sweep. Both beat a standing block.</p>
+        <p><strong>Block low</strong> Hold down and Block against low attacks. Jump and use Punch or Heavy to hit over a low block. Stand and Block to stop that strike.</p>
         <p><strong>Cornered?</strong> Hold toward your rival and jump to clear them. Only attacks can push them back.</p>
-        <p><strong>Dillin</strong> <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Seed shot · <kbd>R</kbd> Block</p>
-        <p><strong>Habanero</strong> <kbd>←</kbd> <kbd>→</kbd> Move · <kbd>↑</kbd> Jump · <kbd>J</kbd> Punch · <kbd>K</kbd> Heavy · <kbd>L</kbd> Fireball · <kbd>U</kbd> Block</p>
-        <p><strong>Gamepad</strong> Left stick or D-pad Move · A / Cross Jump · X / Square Punch · Y / Triangle Heavy · B / Circle Special · LB / L1 Block · Menu / Options Start, pause, or rematch</p>
-        <p class="touch-help"><strong>Touch</strong> The buttons control Dillin. Hold a direction and tap Jump, or slide between the arrows to turn. For local two player fights, use a keyboard or second controller for Habanero.</p>
+        <p><strong>Dillin</strong> <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>S</kbd> Crouch · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Seed shot · <kbd>R</kbd> Block</p>
+        <p><strong>Habanero</strong> <kbd>←</kbd> <kbd>→</kbd> Move · <kbd>↓</kbd> Crouch · <kbd>↑</kbd> Jump · <kbd>J</kbd> Punch · <kbd>K</kbd> Heavy · <kbd>L</kbd> Fireball · <kbd>U</kbd> Block</p>
+        <p><strong>Gamepad</strong> Left stick or D-pad Move, down to crouch · A / Cross Jump · X / Square Punch · Y / Triangle Heavy · B / Circle Special · LB / L1 Block · Menu / Options Start, pause, or rematch</p>
+        <p class="touch-help"><strong>Touch</strong> The buttons control Dillin. Hold a direction and tap Jump, or slide between an arrow and Crouch to duck. For local two player fights, use a keyboard or second controller for Habanero.</p>
       </div>
     </details>
   </main>

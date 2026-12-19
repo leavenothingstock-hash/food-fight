@@ -58,7 +58,7 @@ test('skipped impact ticks play one cue per action, with distinct projectiles, g
   await audio.enable();
   const [a, b] = fight.fighters;
   audio.track(fight);
-  for (const attack of ['light', 'heavy', 'special']) {
+  for (const attack of ['light', 'heavy', 'low', 'sweep', 'overhead', 'special']) {
     a.t = b.t = 1;
     a.attack = b.attack = attack;
     audio.track(fight);

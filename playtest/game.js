@@ -11,6 +11,8 @@
     soundButton = document.querySelector('#sound'),
     playButton = document.querySelector('#play'),
     modeSelect = document.querySelector('#mode'),
+    difficulty = document.querySelector('#difficulty'),
+    difficultyLabel = document.querySelector('.difficulty'),
     input = createFightInput({
       onStart: () => { if (!run || fight.ended) start(); },
       onPause: togglePause,
@@ -34,7 +36,7 @@
   function start() {
     if (startButton.disabled) return;
     input.clearHeld();
-    fight = createFight();
+    fight = createFight(difficulty.value, Math.floor(Math.random() * 0x100000000));
     audio.start();
     particles.length = 0;
     run = true;
@@ -150,7 +152,12 @@
   pauseButton.onclick = togglePause;
   modeSelect.onchange = (e) => {
     mode = e.target.value;
+    difficultyLabel.hidden = mode !== 'ai';
     start();
+  };
+  difficulty.onchange = () => {
+    fight.difficulty = difficulty.value;
+    C.focus({ preventScroll: true });
   };
   // Start shortcuts must wait for the same fighter artwork as the buttons.
   const refresh = () => { needsPaint = true; };
@@ -161,7 +168,7 @@
       refresh();
       playButton.textContent = 'Start fight';
       playButton.onclick = start;
-      playButton.disabled = startButton.disabled = modeSelect.disabled = false;
+      playButton.disabled = startButton.disabled = modeSelect.disabled = difficulty.disabled = false;
     },
     onError(retry) {
       S.textContent = 'Fighters could not load. Check your connection and retry.';

@@ -4,12 +4,13 @@
 
 Open the **index.html at the repository root** to play Double-O-Dill against Herr Habanero. For a hosted copy, keep that file and the entire `playtest/` directory together. No build step, sign-in or network connection is required.
 
-Choose **vs Computer** to fight as Dillin or **2 Players** to play together on one device. The first fighter to win two rounds takes the match. Each round lasts up to 99 seconds.
+Choose **vs Computer** to fight as Dillin or **2 Players** to play together on one device. The first fighter to win two rounds takes the match. Each round lasts up to 99 seconds. The computer starts at **Normal**. Choose **Easy** for more reaction time, or **Hard** for tighter defense. You can change difficulty during play without restarting.
 
 | Action | Dillin | Herr Habanero | Standard controller |
 |---|---|---|---|
 | Move | A, D | Left, Right | Left stick or D-pad |
 | Jump | W | Up | A / Cross |
+| Crouch | S | Down | Left stick down or D-pad down |
 | Punch | F | J | X / Square |
 | Heavy | G | K | Y / Triangle |
 | Special | H | L | B / Circle |
@@ -17,25 +18,34 @@ Choose **vs Computer** to fight as Dillin or **2 Players** to play together on o
 
 Press Enter to start or rematch. P or Escape pauses and resumes. On a controller, use Start or Menu. Switching away pauses an active fight until you resume it.
 
-Walking into a rival stops you at contact. Hold toward them and jump to escape a corner. Landing a hit interrupts an attack that's still winding up. Two punches can trade if they connect on the same frame. A simultaneous knockout draws the round.
+Walking into a rival stops you at contact. Hold toward them and jump to escape a corner. Landing a hit interrupts an attack that's still winding up. Melee strikes and shots that land on the same tick count together. A simultaneous knockout draws the round.
+
+| Move | How to use it | Counter |
+|---|---|---|
+| Duck | Hold Crouch on the ground to slip under a seed shot or fireball | A standing punch connects |
+| Low jab | Crouch + Punch beats a standing guard | Crouch + Block |
+| Sweep | Crouch + Heavy reaches farther but takes longer to recover | Crouch + Block or jump |
+| Overhead | Jump and use Punch or Heavy against a low guard | Stand and Block |
+
+The move name appears under your fighter’s name. A cyan arc marks a low guard. The computer reacts to visible moves after a delay and learns repeated attacks within the round.
 
 Choose **Sound off** in the header to turn effects on. The cabinet creates its own short sounds for movement, strikes, guards, projectiles, rounds and the match win. It starts silent on each visit.
 
-The touch controls operate Dillin. Slide your thumb between the arrows to change direction, and use another finger to jump or attack. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller.
+The touch controls operate Dillin. Slide your thumb between the arrows and Crouch. Use a second finger to jump, strike or block. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller.
 
 Run `node --test tests/prototype.test.mjs tests/combat.test.mjs tests/audio.test.mjs` to check the illustrated game. These tests cover combat, input replay, simulated controllers and touch events. `npm test` runs both games’ tests.
 
 ### Replaying a fight
 
-The illustrated game loads `playtest/combat.js` before the renderer and browser controls. The same classic script runs without a DOM. Call `createFight()` for a new match. Call `stepFight(state, first, second)` once per 60 Hz simulation tick, including during intros and round breaks. Each call updates the state in place.
+The illustrated game loads `playtest/combat.js` before the renderer and browser controls. The same classic script runs without a DOM. Call `createFight(difficulty, seed)` for a new match. The default is `normal` with a fixed seed. The cabinet supplies a fresh unsigned 32 bit seed on each start. Call `stepFight(state, first, second)` once per 60 Hz simulation tick, including during intros and round breaks. Each call updates the state in place.
 
-Each seat uses seven bits. Combine the values for held buttons each tick. Zero releases all buttons. Use `null` for the second seat to enable the computer. The local controller also accepts seven values in the same order to preserve analog movement.
+Each seat uses eight bits. Combine the values for held buttons each tick. Zero releases all buttons. Use `null` for the second seat to enable the computer. The local controller also accepts eight values in the same order to preserve analog movement.
 
-| Left | Right | Jump | Punch | Heavy | Special | Block |
-|---|---|---|---|---|---|---|
-| 1 | 2 | 4 | 8 | 16 | 32 | 64 |
+| Left | Right | Jump | Punch | Heavy | Special | Block | Crouch |
+|---|---|---|---|---|---|---|---|
+| 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 |
 
-Save the state with `structuredClone` or JSON and record the next tick index alongside it. Restore that state and replay the same inputs from that tick using the same code revision. Keep full numeric precision. The optional fourth argument `onBurst(x, y, color, count)` supplies cosmetic effects to the renderer. Omit it when replaying. Particle randomness and display timing stay outside combat.
+Save the state with `structuredClone` or JSON and record the next tick index alongside it. Restore that state and replay the same inputs from that tick using the same code revision. Record the starting seed, difficulty and any difficulty changes when replaying from inputs alone. Keep full numeric precision. The optional fourth argument `onBurst(x, y, color, count)` supplies cosmetic effects to the renderer. Omit it when replaying. Particle randomness and display timing stay outside combat.
 
 ## Alternate game in web/
 
