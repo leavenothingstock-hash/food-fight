@@ -37,8 +37,11 @@
     mode = 'ai',
     last = 0,
     lastPaint = 0,
-    needsPaint = true,
-    acc = 0;
+    needsPaint = true;
+  // Combat advances at 60 Hz. Start a quarter step in, so a 60 or 120 Hz
+  // screen never lands on the edge where noise skips a step, then doubles one.
+  const STEP = 1000 / 60, HEAD_START = STEP / 4;
+  let acc = HEAD_START;
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   const techniques = [
@@ -96,7 +99,7 @@
     } else {
       fight = createFight(difficulty.value, Math.floor(Math.random() * 0x100000000));
     }
-    acc = 0;
+    acc = HEAD_START;
     audio.start();
     particles.length = 0;
     run = true;
@@ -179,6 +182,13 @@
     }
     paintFoodFight(c, { ...fight, arena: arena.value || 'facility', particles, run, pause });
   }
+  // A timestamp can arrive a little early or late. Read it as the whole
+  // screen refresh it stands for, so every frame moves the fight equally.
+  function elapsed(ms) {
+    const beat = 1000 / 120;
+    const whole = Math.round(ms / beat) * beat;
+    return Math.min(50, whole && Math.abs(ms - whole) < 1 ? whole : ms);
+  }
   function loop(t) {
     if (input.poll(mode !== 'local')) {
       if (!run || fight.ended) start();
@@ -186,13 +196,13 @@
     }
     // Keep polling for controller input even on a frozen frame. Only redraw
     // combat on simulation steps, and animate the title at about 20 fps.
-    if (run && !pause && !fight.ended) acc += Math.min(50, t - last || 17);
-    else acc = 0;
+    if (run && !pause && !fight.ended) acc += elapsed(t - last || STEP);
+    else acc = HEAD_START;
     last = t;
     let n = 0;
-    while (acc >= 1000 / 60 && n++ < 4) {
+    while (acc >= STEP && n++ < 4) {
       update();
-      acc -= 1000 / 60;
+      acc -= STEP;
     }
     if (needsPaint || n || (!run && Math.round(t - lastPaint) >= 1000 / 20)) {
       draw();

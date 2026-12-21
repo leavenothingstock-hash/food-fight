@@ -10,7 +10,7 @@ function makePad(index) {
   };
 }
 
-function startPrototype({ loading = false } = {}) {
+function startPrototype({ loading = false, touchOnly = false } = {}) {
   const elements = new Map();
   const keys = {};
   const documentEvents = {};
@@ -23,6 +23,8 @@ function startPrototype({ loading = false } = {}) {
       classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
       held: () => classes.has('held'),
       setPointerCapture() {},
+      // Every button here is 80 by 80. Slides aim at the middle by default.
+      getBoundingClientRect: () => ({ left: action - 40, right: action + 40, top: -40, bottom: 40 }),
       addEventListener(type, handler) { this[type] = handler; },
     };
   });
@@ -30,6 +32,7 @@ function startPrototype({ loading = false } = {}) {
   let lastDraw;
   let paints = 0;
   let art;
+  let resize;
   let time = 0;
   const pads = [];
   const context = createContext({
@@ -38,7 +41,9 @@ function startPrototype({ loading = false } = {}) {
         if (selector === '#ultimate') elements.set(selector, buttons[8]);
         if (!elements.has(selector)) {
           elements.set(selector, {
-            disabled: true, getContext() {}, focus() {},
+            disabled: true, dataset: {}, focused: 0,
+            getContext: () => ({ setTransform() {} }),
+            focus() { this.focused++; },
             addEventListener(type, handler) { this[type] = handler; },
           });
         }
@@ -48,7 +53,18 @@ function startPrototype({ loading = false } = {}) {
       elementFromPoint: (index) => buttons[index],
       addEventListener(type, handler) { documentEvents[type] = handler; },
     },
-    window: { addEventListener: (type, handler) => { keys[type] = handler; } },
+    window: {
+      addEventListener(type, handler) {
+        const earlier = keys[type];
+        keys[type] = (event) => { earlier?.(event); handler(event); };
+      },
+    },
+    ResizeObserver: class {
+      constructor(callback) { resize = (width) => callback([{ contentRect: { width } }]); }
+      observe() {}
+    },
+    devicePixelRatio: 2,
+    matchMedia: (query) => ({ matches: query.includes('coarse') === touchOnly }),
     navigator: { getGamepads: () => pads },
     requestAnimationFrame: (callback) => { frame = callback; },
     createFightRenderer(events) {
@@ -64,11 +80,12 @@ function startPrototype({ loading = false } = {}) {
     runInContext(readFileSync(new URL('../playtest/' + filename, import.meta.url), 'utf8'), context);
   }
 
-  function tick(count, hz = 60) {
+  // Offset feeds the uneven timestamps of a real screen to the same clock.
+  function tick(count, hz = 60, offset = () => 0) {
     const before = paints;
     for (let i = 0; i < count; i++) {
       time += 1000 / hz;
-      frame(time);
+      frame(time + offset(i));
     }
     return paints - before;
   }
@@ -80,7 +97,7 @@ function startPrototype({ loading = false } = {}) {
     context.document.hidden = true;
     documentEvents.visibilitychange();
   };
-  return { elements, keys, pads, tick, press, hide, buttons, art, state: () => lastDraw };
+  return { elements, keys, pads, tick, press, hide, buttons, art, resize, state: () => lastDraw };
 }
 
 test('the cabinet enables both start controls and mode only after wiring input', () => {
@@ -248,6 +265,8 @@ test('short controller taps between simulation steps work on either seat', () =>
     const first = makePad(0);
     const second = makePad(1);
     pads.push(first, second);
+    // Easy cannot react this soon. Normal sometimes opened with a shot here.
+    elements.get('#difficulty').value = 'easy';
     elements.get('#mode').onchange({ target: { value: mode } });
     tick(95);
     first.buttons[0].pressed = true;
@@ -707,5 +726,21 @@ test('both fighters use touch Ultimates in Training and still need a deliberate 
     press('KeyP');
     tick(2);
     assert.equal(ultimate.getAttribute('aria-disabled'), 'true');
+  }
+});
+
+test('uneven frame times still move the fight one step per frame at 60 Hz and every other at 120 Hz', () => {
+  const noise = (i) => ((i * 37) % 7 - 3) / 10;
+  for (const [hz, frames, steps] of [[60, 300, 300], [59.94, 900, 900], [120, 600, 300]]) {
+    const { elements, tick, state } = startPrototype();
+    tick(5);
+    // Nobody attacks, so nothing cuts the round short.
+    elements.get('#mode').onchange({ target: { value: 'local' } });
+    tick(1, hz);
+    const played = () => 80 - state().delay + (99 - state().timer) * 60 + state().clock;
+    const before = played();
+    // One paint per step rules out a still frame followed by a double.
+    assert.equal(tick(frames, hz, noise), steps, hz + ' Hz');
+    assert.equal(played() - before, steps, hz + ' Hz');
   }
 });
