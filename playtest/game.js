@@ -49,6 +49,7 @@
     lastPaint = 0,
     needsPaint = true,
     seat = 0,
+    width,
     rest = 0,
     typing = false;
   // Combat advances at 60 Hz. Start a quarter step in, so a 60 or 120 Hz
@@ -247,8 +248,10 @@
     if (ultimateButton.getAttribute('aria-disabled') !== String(!ready)) {
       ultimateButton.setAttribute('aria-disabled', String(!ready));
     }
+    // The artwork is laid out on a 960 by 540 stage at any canvas size.
+    c.setTransform(C.width / 960, 0, 0, C.width / 960, 0, 0);
     paintFoodFight(c, {
-      ...fight, arena: arena.value || 'facility', particles, run, pause,
+      ...fight, arena: arena.value || 'facility', particles, run, pause, width,
       you: mode === 'ai' ? seat : undefined,
       bell: fight.ended ? rest : fight.roundComplete ? 140 - fight.noticeTicks : undefined,
     });
@@ -339,6 +342,18 @@
   // Start shortcuts must wait for the same fighter artwork as the buttons.
   const refresh = () => { needsPaint = true; };
   C.addEventListener('contextrestored', refresh);
+  // Match the canvas to the pixels it covers. Phones stay at a size their
+  // graphics can fill every frame. Resizing clears it, so repaint at once.
+  new ResizeObserver(([{ contentRect }]) => {
+    width = contentRect.width;
+    const limit = canUse('(any-pointer: coarse)') ? 1280 : 1920;
+    const pixels = 16 * Math.round(Math.min(limit, Math.max(960, width * devicePixelRatio)) / 16);
+    if (C.width !== pixels) {
+      C.width = pixels;
+      C.height = pixels * 9 / 16;
+    }
+    draw();
+  }).observe(C);
   const paintFoodFight = createFightRenderer({
     onRefresh: refresh,
     onReady() {

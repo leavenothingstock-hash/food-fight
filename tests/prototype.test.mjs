@@ -1000,6 +1000,28 @@ test('unplugging a controller in use pauses once, while an idle one never interr
   assert.equal(state().pause, false);
 });
 
+test('the canvas follows its size on screen, sharpens to a limit and repaints while paused', () => {
+  for (const [touchOnly, sizes] of [
+    [false, [[1576, 1920], [824, 1648], [300, 960]]],
+    [true, [[374, 960], [590, 1184], [900, 1280]]],
+  ]) {
+    const { elements, tick, press, state, resize } = startPrototype({ touchOnly });
+    const canvas = elements.get('#g');
+    press('Enter');
+    tick(100);
+    press('KeyP');
+    tick(5);
+    for (const [width, pixels] of sizes) {
+      resize(width);
+      assert.equal(canvas.width, pixels);
+      assert.equal(canvas.height, pixels * 9 / 16);
+      assert.equal(state().width, width);
+      assert.ok(state().pause);
+    }
+    assert.equal(tick(10), 0);
+  }
+});
+
 test('the sound button can be tried again after audio fails to open', async () => {
   const { elements } = startPrototype();
   const sound = elements.get('#sound');

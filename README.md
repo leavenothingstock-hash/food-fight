@@ -62,7 +62,7 @@ The move name appears under your fighter’s name. A cyan arc marks a low guard.
 
 Choose **Sound off** in the header to turn effects on. The cabinet creates its own short sounds for movement, strikes, guards, projectiles, rounds and the match win. It starts silent on each visit.
 
-The touch controls operate your fighter. Slide your thumb between the arrows and Crouch, or from an arrow up to Jump to leap that way. Use a second finger to strike or block. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller.
+The touch controls operate your fighter. Slide your thumb between the arrows and Crouch, or from an arrow up to Jump to leap that way. Use a second finger to strike or block. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller. Turn a phone sideways for the largest arena. The menus return when you pause.
 
 Run `node --test tests/prototype.test.mjs tests/combat.test.mjs tests/audio.test.mjs tests/graphics.test.mjs` to check the illustrated game. These tests cover combat, input replay, simulated controllers and touch events. `npm test` runs both games’ tests.
 
