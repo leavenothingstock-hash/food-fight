@@ -161,12 +161,12 @@ function fightActions(input) {
 // The short history, decisions and seed travel with saved single-player fights.
 // In local versus and online play neither fighter allocates a CPU history.
 const FIGHT_CPU = {
-  easy:   { delay: 22, think: 15, react: 0.28, mistake: 0.38 },
-  normal: { delay: 12, think: 11, react: 0.46, mistake: 0.22 },
-  hard:   { delay: 10, think: 6,  react: 0.82, mistake: 0.09 },
+  easy:   { delay: 22, think: 15, react: 0.28, mistake: 0.38, guard: 0, learn: 0, punish: 0, finish: 0 },
+  normal: { delay: 12, think: 11, react: 0.46, mistake: 0.22, guard: 0.3, learn: 0.1, punish: 0.6, finish: 0.5 },
+  hard:   { delay: 10, think: 6,  react: 0.82, mistake: 0.09, guard: 0.5, learn: 0.2, punish: 1, finish: 1 },
 };
-function computerActions(state) {
-  const [opponent, me] = state.fighters;
+function computerActions(state, seat) {
+  const me = state.fighters[seat], opponent = state.fighters[1 - seat];
   const difficulty = state.difficulty;
   const skill = difficulty === 'easy' || difficulty === 'hard' ? FIGHT_CPU[difficulty] : FIGHT_CPU.normal;
   const brain = state.cpu ??= {
@@ -179,7 +179,7 @@ function computerActions(state) {
   }
   const { x, y, attack, t, block, crouch } = opponent;
   brain.history.push({
-    x, y, attack, t, block, crouch, combo: opponent.combo,
+    x, y, attack, t, block, crouch, air: y < FIGHT_FLOOR && !opponent.stun, combo: opponent.combo,
     shots: state.projectiles.filter(q => q.id === opponent.id).map(q => ({ x: q.x, vx: q.vx, y: q.y })),
   });
   if (brain.history.length > FIGHT_CPU.easy.delay) brain.history.shift();
@@ -202,10 +202,36 @@ function computerActions(state) {
   }
   brain.idle = seen.attack ? 0 : brain.idle + 1;
   if (brain.idle > 22) brain.last = '';
+  // A jumping strike lands sooner than the CPU can see it start, so choose
+  // an answer once per takeoff. Every strike it has seen from the air this
+  // round makes a standing guard more likely. Land first and sweep to beat it.
+  const diving = seen.air && FIGHT_STRIKES[seen.attack]?.level === 'high';
+  if (difficulty !== 'easy') {
+    if (seen.air && !brain.air) {
+      brain.expect = chance(Math.min(0.95, skill.guard + skill.learn * (brain.dives || 0)));
+    }
+    brain.alert = Math.max(0, (brain.alert || 0) - 1);
+    if (diving && seen.t === 1) {
+      brain.dives = (brain.dives || 0) + 1;
+      brain.alert = 90;
+    }
+    // Its recovery is an opening, whether the strike was blocked or not.
+    if (diving && seen.t === Math.max(1, FIGHT_ATTACK_IMPACT[seen.attack] - skill.delay + 2)) {
+      brain.punish = chance(skill.punish) ? 24 : 0;
+    }
+    brain.air = seen.air;
+    brain.brake = seen.air ? 24 - skill.delay : Math.max(0, (brain.brake || 0) - 1);
+  }
   if (me.stun || me.attack) {
+    // After its own attack, stay ready for another jump-in.
+    if (brain.alert && brain.dives >= 2) brain.wary = skill.delay + 4 * Math.min(brain.dives, 5);
     brain.wait = 0;
+    // Finish a punish like the two-hit drill in Training.
+    if (brain.finish && me.attack === 'light') return me.t > 2 ? 16 : 0;
+    brain.finish = false;
     return 0;
   }
+  if (brain.wary) brain.wary--;
   const distance = Math.abs(seen.x - me.x);
   const toward = seen.x < me.x ? 1 : 2;
   const jump = 4, punch = 8, heavy = 16, special = 32, guard = 64, down = 128;
@@ -219,7 +245,39 @@ function computerActions(state) {
     if (distance < 115 && me.vy > -3 && !me.cd) return heavy;
     return distance > 90 ? toward : 0;
   }
-  if (seen.y < FIGHT_FLOOR - 20 && distance < 130 && !me.cd && difficulty !== 'easy') return down | special;
+  // Follow the visible arc to where the rival should be when a strike lands.
+  // Skip one that would swing the wrong way as they cross overhead.
+  function catches(startup, reach, height) {
+    const before = brain.history[brain.history.length - skill.delay - 1] || seen;
+    let { x, y } = seen, fall = seen.y - before.y, facing = 0;
+    for (let tick = 1 - skill.delay; tick <= startup; tick++) {
+      if (tick === 1) facing = x - me.x;
+      if (tick > 1 - skill.delay && (y < FIGHT_FLOOR || fall < 0)) {
+        fall += 0.8;
+        y = Math.min(FIGHT_FLOOR, y + fall);
+        x += seen.x - before.x;
+      }
+    }
+    const ahead = (x - me.x) * Math.sign(facing);
+    return !me.cd && Math.abs(facing) > 8 && ahead > 0 && ahead < reach && FIGHT_FLOOR - y < height;
+  }
+  const hard = difficulty === 'hard';
+  // Only Habanero can meet a jump with a rising strike.
+  const uppercut = me.id === 1 && difficulty !== 'easy';
+  if (brain.punish) {
+    brain.punish--;
+    if (catches(FIGHT_ATTACK_IMPACT.light, 110, 70)) {
+      brain.punish = 0;
+      brain.finish = distance < 100 && chance(skill.finish);
+      return punch;
+    }
+  }
+  if (uppercut && hard && seen.air && !seen.attack && !brain.expect &&
+      catches(FIGHT_ATTACK_IMPACT.uppercut, 122, 150)) return down | special;
+  if (brain.brake && distance < 230 && (brain.expect || (hard && (seen.attack || brain.punish))) &&
+      (!seen.attack || untilImpact >= 0 || brain.punish)) return guard;
+  if (uppercut && !hard && seen.y < FIGHT_FLOOR - 20 && distance < 130 && !me.cd) return down | special;
+  if (brain.wary && brain.expect && distance < 230 && !seen.crouch) return guard;
   if (brain.notice || predictable) {
     const phases = FIGHT_ULTIMATES[seen.attack]?.phases;
     const finale = phases?.[phases.length - 1];
@@ -339,7 +397,7 @@ function separateFighters(a, b, before) {
   right.x = contact + BODY_WIDTH;
 }
 
-// Pass null for the computer in the second seat. Optional burst events have
+// Pass null for the computer in either seat. Optional burst events have
 // no simulation state and can be skipped entirely when replaying inputs.
 function stepFight(state, first = 0, second = 0, onBurst) {
   if (state.ended) return;
@@ -372,7 +430,7 @@ function stepFight(state, first = 0, second = 0, onBurst) {
   // This makes last-frame blocks and simultaneous hits work from both sides.
   const [a, b] = fighters;
   const before = [a.x, b.x];
-  const inputs = [fightActions(first), fightActions(second === null ? computerActions(state) : second)];
+  const inputs = [first, second].map((input, seat) => fightActions(input === null ? computerActions(state, seat) : input));
   fighters.forEach((f, i) => {
     const grounded = f.y === FIGHT_FLOOR;
     if (!f.attack) f.face = before[1-i] > before[i] ? 1 : -1;
