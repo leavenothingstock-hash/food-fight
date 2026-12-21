@@ -17,13 +17,20 @@ function cabinet(withAttacks = true, reduced = false) {
     source + '\n({ paint:createFightRenderer({}), createTraining, createFight, stepFight, impact:FIGHT_ATTACK_IMPACT })',
     { Image, matchMedia: () => ({ matches: reduced }), performance: { now: () => 500 } });
   function draw(frame) {
-    const labels = [], art = [], motes = [];
+    const labels = [], art = [], motes = [], turns = [], sizes = [];
     let depth = 0;
     const ctx = new Proxy({
       save: () => depth++,
       restore: () => assert.ok(depth-- > 0),
       measureText: value => ({ width: value.length * 14 }),
-      fillText: value => labels.push(String(value)),
+      fillText: value => {
+        labels.push(String(value));
+        sizes.push(Number(/([\d.]+)px/.exec(ctx.font)[1]));
+      },
+      rotate: angle => {
+        assert.ok(Number.isFinite(angle));
+        turns.push(angle);
+      },
       drawImage: image => art.push(image.src),
       ellipse: (...args) => {
         assert.ok(args.every(n => typeof n !== 'number' || Number.isFinite(n)));
@@ -39,7 +46,7 @@ function cabinet(withAttacks = true, reduced = false) {
     paint(ctx, { ...frame, run: true, particles: [] });
     assert.equal(depth, 0);
     assert.equal(JSON.stringify(frame), before);
-    return { labels, art, motes };
+    return { labels, art, motes, turns, sizes };
   }
   return { draw, images, createTraining, createFight, stepFight, impact };
 }
@@ -139,4 +146,50 @@ test('load only requested arenas, with a fallback and no ambient motion if reduc
     assert.ok(still.motes.length < selected.motes.length);
   }
   assert.equal(images.length, count + 2);
+});
+
+test('a knockout lays down every fighter at zero health and says so above the result', () => {
+  const { draw, createFight } = cabinet();
+  const fallen = labels => labels.includes('K.O.');
+  for (const health of [[0, 40], [40, 0], [0, 0], [30, 40]]) {
+    const frame = createFight();
+    frame.fighters.forEach((f, i) => Object.assign(f, { hp: health[i], x: i ? 520 : 430, y: 400, attack: 'heavy', t: 17 }));
+    Object.assign(frame, { delay: 150, noticeTicks: 140, notice: 'DRAW!' });
+    const poses = [0, 12, 25, 139].map(bell => {
+      const { labels, turns } = draw({ ...frame, bell });
+      assert.equal(fallen(labels), health.includes(0));
+      assert.equal(labels.includes('TIME!'), !health.includes(0));
+      assert.ok(labels.includes('DRAW!'));
+      // Only a falling fighter turns this far.
+      return turns.filter(angle => angle < -1.5).length;
+    });
+    const down = health.filter(hp => !hp).length;
+    assert.deepEqual(poses, [0, 0, down, down]);
+    // Skip straight to the floor for a player who asked for less motion.
+    const still = cabinet(true, true).draw({ ...frame, bell: 0 });
+    assert.equal(still.turns.filter(angle => angle < -1.5).length, down);
+  }
+});
+
+test('labels grow on a small screen without covering each other, and stay the same without a width', () => {
+  const { draw, createFight, createTraining } = cabinet();
+  const frame = { ...createFight(), delay: 0, noticeTicks: 0, you: 1 };
+  frame.fighters[0].meter = 73;
+  frame.fighters[1].meter = 100;
+  assert.deepEqual(draw({ ...frame, width: 900 }).labels, draw(frame).labels);
+  const wide = draw(frame), phone = draw({ ...frame, width: 304 });
+  const size = (view, label) => view.sizes[view.labels.indexOf(label)];
+  assert.ok(wide.labels.includes('ROUND 1') && !phone.labels.includes('ROUND 1'));
+  assert.ok(phone.labels.includes('73') && phone.labels.includes('ULT'));
+  assert.equal(size(wide, 'DOUBLE-O-DILL'), 17);
+  // The arena is 304 pixels wide, so 28 units come out at 9 pixels.
+  for (const label of ['DOUBLE-O-DILL', 'HERR HABANERO', '73', 'ULT', '99']) assert.ok(size(phone, label) > 27, label);
+  for (const view of [wide, phone]) for (const tag of ['YOU', 'CPU']) assert.ok(view.labels.includes(tag));
+  assert.ok(!draw({ ...frame, you: undefined }).labels.includes('CPU'));
+  // A move name takes the fighter's line instead of adding one.
+  frame.fighters[0].block = true;
+  const guard = draw({ ...frame, width: 304 }).labels;
+  assert.ok(guard.includes('BLOCK') && !guard.includes('DOUBLE-O-DILL') && guard.includes('HERR HABANERO'));
+  const drill = draw({ ...createTraining(1), width: 304 }).labels;
+  for (const label of ['DUMMY', 'YOU', 'DOUBLE-O-DILL', 'HERR HABANERO']) assert.ok(drill.includes(label));
 });
