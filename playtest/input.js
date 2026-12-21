@@ -1,5 +1,5 @@
 /* Combine keyboard, touch and standard gamepads for the arcade prototype. */
-function createFightInput({ onStart, onPause, onBlur, onReset }) {
+function createFightInput({ onStart, onPause, onBlur, onReset, onUnplug }) {
   const keyboard = [
     ['KeyA', 'KeyD', 'KeyW', 'KeyF', 'KeyG', 'KeyH', 'KeyR', 'KeyS', 'KeyT'],
     ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'ArrowDown', 'KeyI'],
@@ -21,44 +21,68 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
     // A thumb or key may release Down and its attack in the same frame.
     // Retain Down for a low strike or signature move, never by itself.
     if (action >= 3 && action <= 5 && (down || keys.has(keyboard[player][7]) ||
-        (player === 0 && [...touches.values()].some(button => button.dataset.action === '7')))) {
+        (player === 0 && [...touches.values()].some(({ button }) => button?.dataset.action === '7')))) {
       taps[player].add(7);
     }
   }
   function clearTaps() { taps.forEach((set) => set.clear()); }
   const slots = [null, null];
   const padPresses = [0, 0];
+  // Controllers that have done something this match.
+  const used = [false, false];
   let menuDown = false, resetDown = false;
 
+  const directions = new Set(['0', '1', '7']);
+  const touchButtons = document.querySelectorAll('.touch-pad [data-action]');
+  function showHeld() {
+    for (const button of touchButtons) {
+      const held = [...touches.values()].some((touch) => touch.button === button ||
+        (touch.jumping && button.dataset.action === '2'));
+      button.classList[held ? 'add' : 'remove']('held');
+    }
+  }
   function releaseTouch(pointerId) {
-    const button = touches.get(pointerId);
-    if (!button) return;
-    touches.delete(pointerId);
-    if (![...touches.values()].includes(button)) button.classList.remove('held');
+    if (touches.delete(pointerId)) showHeld();
   }
 
-  const directions = new Set(['0', '1', '7']);
-  for (const button of document.querySelectorAll('.touch-pad [data-action]')) {
+  // Slide between the arrows and Crouch, or up onto Jump to leap that way.
+  // Hit-test only the movement pad so the other thumb can keep attacking.
+  function slide(event) {
+    const touch = touches.get(event.pointerId);
+    if (!touch) return;
+    const next = document.elementFromPoint(event.clientX, event.clientY);
+    const action = next?.dataset?.action;
+    if (action !== '2') touch.jumping = false;
+    if (action === '2' && !touch.jumping) {
+      // Wait for a deliberate reach, not a thumb drifting over the edge.
+      const { left, right, top, bottom } = next.getBoundingClientRect();
+      if (Math.min(event.clientX - left, right - event.clientX, event.clientY - top, bottom - event.clientY) < 8) return;
+      // A thumb clips the next button on its way up. Keep the arrow it held.
+      if (event.timeStamp - touch.since < 100) touch.button = touch.settled;
+      if (touch.button?.dataset.action === '7') touch.button = null;
+      touch.jumping = true;
+      tap(0, 2);
+    } else if (directions.has(action) && next !== touch.button) {
+      if (event.timeStamp - touch.since >= 100) touch.settled = touch.button;
+      touch.since = event.timeStamp;
+      touch.button = next;
+    }
+    showHeld();
+  }
+
+  for (const button of touchButtons) {
+    const jump = button.dataset.action === '2';
     button.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || button.getAttribute('aria-disabled') === 'true') return;
       event.preventDefault();
       button.setPointerCapture(event.pointerId);
       tap(0, Number(button.dataset.action));
-      touches.set(event.pointerId, button);
-      button.classList.add('held');
+      const held = jump ? null : button;
+      touches.set(event.pointerId, { button: held, settled: held, since: event.timeStamp, jumping: jump });
+      showHeld();
     });
-    // Pointer capture keeps the release reliable. Hit-test only the three
-    // direction buttons so the other thumb can continue attacking.
-    if (directions.has(button.dataset.action)) {
-      button.addEventListener('pointermove', (event) => {
-        if (!touches.has(event.pointerId)) return;
-        const next = document.elementFromPoint(event.clientX, event.clientY);
-        if (!directions.has(next?.dataset?.action) || next === touches.get(event.pointerId)) return;
-        releaseTouch(event.pointerId);
-        touches.set(event.pointerId, next);
-        next.classList.add('held');
-      });
-    }
+    // Pointer capture keeps the release reliable.
+    if (jump || directions.has(button.dataset.action)) button.addEventListener('pointermove', slide);
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       button.addEventListener(type, (event) => releaseTouch(event.pointerId));
     }
@@ -68,7 +92,8 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
   function clearHeld() {
     keys.clear();
     clearTaps();
-    for (const id of touches.keys()) releaseTouch(id);
+    touches.clear();
+    showHeld();
   }
   window.addEventListener('keydown', (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.target?.tagName === 'SELECT') return;
@@ -106,8 +131,15 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
     } catch {
       // The Gamepad API is unavailable in some embedded browsers.
     }
+    let unplugged = false;
     for (let i = 0; i < slots.length; i++) {
-      slots[i] = connected.find((pad) => pad.index === slots[i]?.index) ?? null;
+      const pad = connected.find((next) => next.index === slots[i]?.index) ?? null;
+      // An idle controller can go to sleep without stopping a keyboard player.
+      if (slots[i] && !pad && used[i]) {
+        unplugged = true;
+        used[i] = false;
+      }
+      slots[i] = pad;
     }
     for (const pad of connected) {
       const next = slots.indexOf(null);
@@ -122,10 +154,12 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
         if (!slots[slot]?.buttons[gamepadButtons[action]]?.pressed) continue;
         const bit = 1 << action;
         down |= bit;
+        used[slot] = true;
         if (!(padPresses[slot] & bit)) tap(singlePlayer ? 0 : slot, action, padDown(slots[slot]));
       }
       padPresses[slot] = down;
     }
+    if (unplugged) onUnplug?.();
     const reset = slots.some((pad) => pad?.buttons[8]?.pressed);
     if (reset && !resetDown) onReset?.();
     resetDown = reset;
@@ -143,7 +177,10 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
     for (const index of taps[player]) actions[index] = 1;
     taps[player].clear();
     if (player === 0) {
-      for (const button of touches.values()) actions[Number(button.dataset.action)] = 1;
+      for (const { button, jumping } of touches.values()) {
+        if (button) actions[Number(button.dataset.action)] = 1;
+        if (jumping) actions[2] = 1;
+      }
     }
     const pads = singlePlayer ? slots : [slots[player]];
     for (const pad of pads) {
@@ -151,6 +188,7 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
       if (padDown(pad)) actions[7] = 1;
       const axis = pad.axes[0] || 0;
       const stick = Math.sign(axis) * Math.max(0, (Math.abs(axis) - 0.24) / 0.76);
+      if (stick || pad.buttons.some((button) => button.pressed)) used[slots.indexOf(pad)] = true;
       actions[0] = Math.max(actions[0], -stick);
       actions[1] = Math.max(actions[1], stick);
       gamepadButtons.forEach((button, i) => {
@@ -161,5 +199,13 @@ function createFightInput({ onStart, onPause, onBlur, onReset }) {
     return actions;
   }
 
-  return { poll, read, clearHeld, clearTaps };
+  return {
+    poll, read, clearHeld, clearTaps,
+    // A controller matters to the next match only once somebody uses it.
+    newMatch() {
+      clearHeld();
+      used.fill(false);
+    },
+    controllers: () => slots.filter(Boolean).length,
+  };
 }

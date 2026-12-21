@@ -744,3 +744,73 @@ test('uneven frame times still move the fight one step per frame at 60 Hz and ev
     assert.equal(played() - before, steps, hz + ' Hz');
   }
 });
+
+test('one thumb slides from an arrow onto Jump to leap that way, and steers back out of it', () => {
+  const { elements, tick, state, buttons } = startPrototype();
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  tick(96);
+  const [player] = state().fighters;
+  const [left, right, jump, , , , , duck] = buttons;
+  const at = (clientX, clientY = 0) => ({ pointerId: 1, button: 0, preventDefault() {}, clientX, clientY });
+  right.pointerdown(at(1));
+  tick(5);
+  // Grazing the edge of Jump keeps walking.
+  right.pointermove(at(2, 36));
+  tick(3);
+  assert.equal(player.y, 426);
+  assert.ok(!jump.held());
+  right.pointermove(at(2, 20));
+  tick(10);
+  assert.ok(player.y < 426 && player.vx > 0);
+  assert.ok(jump.held() && right.held());
+  // Staying there never jumps again. Leaving and returning does.
+  tick(60);
+  assert.equal(player.y, 426);
+  right.pointermove(at(1));
+  assert.ok(!jump.held() && right.held());
+  tick(2);
+  right.pointermove(at(2));
+  tick(6);
+  assert.ok(player.y < 426);
+  right.pointerup(at(2));
+  assert.ok(!jump.held() && !right.held());
+  tick(70);
+  // From Crouch the jump goes straight up.
+  duck.pointerdown(at(7));
+  tick(3);
+  assert.ok(player.crouch);
+  duck.pointermove(at(2));
+  tick(8);
+  assert.ok(player.y < 426 && Math.abs(player.vx) < .1);
+  assert.ok(jump.held() && !duck.held());
+  duck.pointerup(at(2));
+  tick(60);
+  // A thumb that starts on Jump can steer in the air.
+  jump.pointerdown(at(2));
+  tick(4);
+  jump.pointermove(at(0));
+  tick(6);
+  assert.ok(player.y < 426 && player.vx < 0);
+  assert.ok(left.held() && !jump.held());
+  jump.pointerup(at(0));
+  tick(60);
+  assert.equal(player.y, 426);
+});
+
+test('a flick across another button on the way up to Jump keeps the first arrow', () => {
+  const { elements, tick, state, buttons } = startPrototype();
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  tick(96);
+  const [player] = state().fighters;
+  const [, right] = buttons;
+  const at = (clientX, timeStamp) => ({ pointerId: 1, button: 0, preventDefault() {}, clientX, clientY: 0, timeStamp });
+  for (const crossing of [40, 900]) {
+    right.pointerdown(at(1, 1000));
+    right.pointermove(at(7, 1000 + crossing));
+    right.pointermove(at(2, 1060 + crossing));
+    tick(8);
+    assert.ok(player.y < 426 && player.vx > 0, crossing + ' ms');
+    right.pointerup(at(2, 1100 + crossing));
+    tick(70);
+  }
+});
