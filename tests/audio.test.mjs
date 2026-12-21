@@ -53,6 +53,38 @@ test('no autoplay, mute stops all sources, hidden hits stay silent and sound is 
   assert.equal(await missing.enable(), false);
 });
 
+test('an interrupted device wakes on the next press, unless the player muted it', async () => {
+  const { audio, fight, document, played, created } = setup();
+  audio.wake();
+  assert.equal(created.length, 0, 'A silent cabinet never opens audio by itself');
+  await audio.enable();
+  const [context] = created;
+  let resumes = 0;
+  context.resume = async function () { resumes++; this.state = 'running'; };
+  audio.wake();
+  assert.equal(resumes, 0);
+  // iOS reports interrupted, not suspended, after a phone call.
+  context.state = 'interrupted';
+  document.hidden = true;
+  audio.wake();
+  assert.equal(resumes, 0);
+  document.hidden = false;
+  audio.wake();
+  await null;
+  audio.track(fight);
+  fight.fighters[0].hp = 10;
+  audio.track(fight);
+  assert.equal(resumes, 1);
+  assert.equal(played.length, 2);
+  context.state = 'suspended';
+  context.resume = async () => { resumes++; throw Error('not allowed yet'); };
+  audio.start();
+  assert.equal(resumes, 2);
+  audio.disable();
+  audio.wake();
+  assert.equal(resumes, 2);
+});
+
 test('skipped impact ticks play one cue per action, with distinct projectiles, guards and endings', async () => {
   const { audio, fight, played } = setup();
   await audio.enable();
