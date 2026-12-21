@@ -392,6 +392,9 @@ test('the last hit locks the round score and Enter starts a fresh match after tw
     if (i === 0) tick(250);
   }
   assert.equal(state().ended, true);
+  // The loser falls for one more second. Then the picture holds still.
+  const fall = tick(120, 120);
+  assert.ok(fall >= 58 && fall <= 60);
   assert.equal(tick(120, 120), 0);
   assert.equal(elements.get('#start').textContent, 'Rematch');
   assert.match(elements.get('#status').textContent, /Dillin wins!/);
@@ -745,6 +748,117 @@ test('uneven frame times still move the fight one step per frame at 60 Hz and ev
   }
 });
 
+// Land one shot on a fighter who already lost a round.
+function finishMatch(game, winner) {
+  game.tick(96);
+  const { fighters, projectiles } = game.state();
+  const loser = fighters[1 - winner];
+  fighters[winner].score = 1;
+  loser.hp = 1;
+  const from = winner ? 1 : -1;
+  projectiles.push({ id: winner, x: loser.x + from * 8, vx: -from * 8, y: 326, life: 1 });
+  game.tick(2);
+  assert.equal(game.state().ended, true);
+}
+
+test('a finished match plays out, then offers a rematch and one fitting next step', () => {
+  for (const [level, seat, winner, offer] of [
+    ['easy', 0, 0, 'Try Normal'], ['normal', 0, 0, 'Try Hard'], ['hard', 0, 0, 'friend'],
+    ['easy', 0, 1, 'train'], ['normal', 0, 1, 'Try Easy'], ['hard', 1, 0, 'Try Normal'],
+  ]) {
+    const game = startPrototype();
+    const { elements, tick, press, state } = game;
+    const [cabinet, overlay, next] = ['.cabinet', '#starting', '#next'].map(id => elements.get(id));
+    elements.get('#difficulty').value = level;
+    elements.get('#trainee').value = String(seat);
+    assert.equal(cabinet.dataset.state, undefined);
+    press('Enter');
+    assert.equal(cabinet.dataset.state, 'fighting');
+    finishMatch(game, winner);
+    // The deck keeps its place and nothing covers the fall for a second.
+    assert.equal(elements.get('#start').textContent, 'Rematch');
+    assert.equal(cabinet.dataset.state, 'fighting');
+    assert.equal(overlay.hidden, true);
+    const { bell } = state();
+    tick(30);
+    assert.equal(state().bell, bell + 30);
+    assert.equal(overlay.hidden, true);
+    tick(40);
+    assert.equal(overlay.hidden, false);
+    assert.equal(cabinet.dataset.state, 'over');
+    assert.equal(elements.get('#play').textContent, 'Rematch');
+    assert.equal(next.hidden, !offer.startsWith('Try'));
+    assert.equal(elements.get('#friend').hidden, offer !== 'friend');
+    assert.equal(elements.get('#train').hidden, offer !== 'train');
+    if (next.hidden) elements.get('#play').onclick();
+    else {
+      assert.equal(next.textContent, offer);
+      next.onclick();
+    }
+    tick(2);
+    assert.equal(overlay.hidden, true);
+    assert.equal(state().ended, false);
+    assert.equal(state().difficulty, next.hidden ? level : offer.slice(4).toLowerCase());
+    assert.equal(elements.get('#difficulty').value, state().difficulty);
+  }
+});
+
+test('the rematch button takes focus only from keyboard players, and two players get no computer levels', () => {
+  for (const keyboard of [true, false]) {
+    const game = startPrototype();
+    const { elements, tick, press, keys } = game;
+    elements.get('#mode').onchange({ target: { value: 'local' } });
+    if (keyboard) press('KeyF');
+    else keys.pointerdown({});
+    finishMatch(game, 0);
+    tick(70);
+    assert.equal(elements.get('#play').focused, Number(keyboard));
+    for (const id of ['#next', '#friend', '#train']) assert.equal(elements.get(id).hidden, true);
+  }
+});
+
+test('a player can fight the computer as Habanero with the usual controls', () => {
+  const game = startPrototype();
+  const { elements, tick, press, keys, state, buttons } = game;
+  const you = elements.get('#trainee');
+  tick(5);
+  assert.equal(state().you, 0);
+  // Choosing on the title screen only updates the picture.
+  you.value = '1';
+  you.onchange();
+  tick(1);
+  assert.equal(state().run, false);
+  assert.equal(state().you, 1);
+  press('Enter');
+  tick(90);
+  const [dillin, habanero] = state().fighters;
+  keys.keydown({ code: 'KeyA', preventDefault() {} });
+  tick(20);
+  keys.keyup({ code: 'KeyA' });
+  assert.ok(habanero.x < 700);
+  assert.ok(state().cpu, 'The computer plays the other seat');
+  assert.ok(dillin.x > 220);
+  habanero.meter = 100;
+  Object.assign(habanero, { attack: '', stun: 0, cd: 0, block: false, y: 426 });
+  tick(1);
+  assert.equal(buttons[8]['aria-disabled'], 'false');
+  press('KeyP');
+  assert.equal(elements.get('#status').textContent, 'Paused · CPU 0 · Habanero 0');
+  // Two players always keep their own seats.
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  assert.equal(elements.get('.fighter').hidden, true);
+  tick(90);
+  keys.keydown({ code: 'KeyD', preventDefault() {} });
+  tick(20);
+  keys.keyup({ code: 'KeyD' });
+  assert.ok(state().fighters[0].x > 260);
+  assert.equal(state().you, undefined);
+  elements.get('#mode').onchange({ target: { value: 'ai' } });
+  assert.equal(elements.get('.fighter').hidden, false);
+  finishMatch(game, 1);
+  assert.equal(elements.get('#status').textContent, 'Habanero wins! · CPU 0 · Habanero 2');
+});
+
 test('one thumb slides from an arrow onto Jump to leap that way, and steers back out of it', () => {
   const { elements, tick, state, buttons } = startPrototype();
   elements.get('#mode').onchange({ target: { value: 'local' } });
@@ -812,5 +926,90 @@ test('a flick across another button on the way up to Jump keeps the first arrow'
     assert.ok(player.y < 426 && player.vx > 0, crossing + ' ms');
     right.pointerup(at(2, 1100 + crossing));
     tick(70);
+  }
+});
+
+test('a phone alone explains what the second player needs until somebody joins', () => {
+  const start = (options, count = 0) => {
+    const game = startPrototype(options);
+    for (let i = 0; i < count; i++) game.pads.push(makePad(i));
+    game.tick(2);
+    game.elements.get('#mode').onchange({ target: { value: 'local' } });
+    return { ...game, note: game.elements.get('#rival-note'), status: game.elements.get('#status') };
+  };
+  assert.equal(start({}).note.hidden, true);
+  assert.equal(start({ touchOnly: true }, 2).note.hidden, true);
+  const { note, status, tick, press, state, elements } = start({ touchOnly: true }, 1);
+  assert.equal(note.hidden, false);
+  assert.equal(status.hidden, true);
+  tick(96);
+  press('KeyF');
+  tick(20);
+  assert.equal(note.hidden, false, 'The first player does not count');
+  assert.equal(state().run, true, 'The fight is never blocked');
+  press('KeyJ');
+  tick(2);
+  assert.equal(note.hidden, true);
+  assert.equal(status.hidden, false);
+  elements.get('#mode').onchange({ target: { value: 'ai' } });
+  assert.equal(note.hidden, true);
+});
+
+test('unplugging a controller in use pauses once, while an idle one never interrupts', () => {
+  const { elements, pads, tick, press, state } = startPrototype();
+  const status = elements.get('#status');
+  const [first, idle] = [makePad(0), makePad(1)];
+  pads.push(first, idle);
+  press('Enter');
+  tick(96);
+  first.buttons[2].pressed = true;
+  tick(2);
+  first.buttons[2].pressed = false;
+  tick(2);
+  pads.splice(1, 1);
+  tick(2);
+  assert.equal(state().pause, false);
+  pads.length = 0;
+  tick(2);
+  assert.equal(state().pause, true);
+  assert.equal(status.textContent, 'Controller disconnected. Reconnect it, or use the keyboard or touch controls.');
+  // Carry on without it, then with it again under a new number.
+  press('KeyP');
+  tick(20);
+  assert.equal(state().pause, false);
+  const woken = makePad(3);
+  woken.buttons[7].pressed = false;
+  pads.push(woken);
+  woken.axes[0] = 1;
+  const { x } = state().fighters[0];
+  tick(10);
+  assert.ok(state().fighters[0].x > x);
+  pads.length = 0;
+  tick(2);
+  assert.equal(state().pause, true);
+  // A new match forgets who used which controller.
+  pads.push(makePad(0));
+  tick(2);
+  press('Enter');
+  press('KeyP');
+  tick(1);
+  elements.get('#start').onclick();
+  tick(96);
+  pads.length = 0;
+  tick(2);
+  assert.equal(state().pause, false);
+});
+
+test('the sound button can be tried again after audio fails to open', async () => {
+  const { elements } = startPrototype();
+  const sound = elements.get('#sound');
+  sound.getAttribute = key => sound[key];
+  sound.setAttribute = (key, value) => { sound[key] = value; };
+  sound.setAttribute('aria-pressed', 'false');
+  for (let i = 0; i < 2; i++) {
+    await sound.onclick();
+    assert.equal(sound.textContent, 'No audio');
+    assert.equal(sound.disabled, false);
+    assert.equal(sound['aria-pressed'], 'false');
   }
 });

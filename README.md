@@ -4,7 +4,7 @@
 
 Open the **index.html at the repository root** to play Double-O-Dill against Herr Habanero. For a hosted copy, keep that file and the entire `playtest/` directory together. No build step, sign-in or network connection is required.
 
-Choose **vs Computer** to fight as Dillin or **2 Players** to play together on one device. The first fighter to win two rounds takes the match. Each round lasts up to 99 seconds. The computer starts at **Normal**. Choose **Easy** for more reaction time, or **Hard** for tighter defense. You can change difficulty during play without restarting.
+Choose **vs Computer** to fight as either character or **2 Players** to play together on one device. Pick your fighter in the You menu. You always use the first keyboard layout, touch or a controller. The first fighter to win two rounds takes the match. Each round lasts up to 99 seconds. The computer starts at **Normal**. Choose **Easy** for more reaction time, or **Hard** for tighter defense. You can change difficulty during play without restarting. After a match, choose Rematch or take the suggested next level.
 
 Choose **Pickle Facility**, **Habanero HQ** or **Dam Good Pickle** in the arena menu next to Start. Preview a stage on the title screen, or change it during a match or drill without resetting the action. The floor and combat rules are the same in all three. Habanero HQ and Dam Good Pickle use original backgrounds generated with OpenAI ImageGen using the cabinet’s existing arena as a layout reference. The canvas adds embers and snowfall, which respect reduced motion.
 
@@ -19,7 +19,7 @@ Choose **Pickle Facility**, **Habanero HQ** or **Dam Good Pickle** in the arena 
 | Block | R | U | LB / L1 |
 | Ultimate | T | I | RB / R1 |
 
-Press Enter to start or rematch. P or Escape pauses and resumes. On a controller, use Start or Menu. Switching away pauses an active fight until you resume it.
+Press Enter to start or rematch. P or Escape pauses and resumes. Restart appears while a fight is paused. On a controller, use Start or Menu. Switching away or unplugging the controller you are using pauses an active fight until you resume it.
 
 Walking into a rival stops you at contact. Hold toward them and jump to escape a corner. Landing a hit interrupts an attack that's still winding up. Melee strikes and shots that land on the same tick count together. A simultaneous knockout draws the round.
 
@@ -58,11 +58,11 @@ Choose **Training** on the title screen or in the Mode menu. Pick either fighter
 
 The timer is off and health refills automatically. Check the readout for your last hit and damage, plus your best combo length. **Reset**, Enter or the controller's View / Select button immediately resets the drill at its starting distance. Resetting or changing the rival keeps your best and goals. Changing fighter or leaving training clears them.
 
-The move name appears under your fighter’s name. A cyan arc marks a low guard. The computer reacts to visible moves after a delay and learns repeated attacks within the round.
+The move name appears under your fighter’s name. A cyan arc marks a low guard. The computer reacts to visible moves after a delay and learns repeated attacks within the round. On Normal and Hard it also learns to stand and guard against jumping strikes, then punches back. Land first and sweep to beat that guard.
 
 Choose **Sound off** in the header to turn effects on. The cabinet creates its own short sounds for movement, strikes, guards, projectiles, rounds and the match win. It starts silent on each visit.
 
-The touch controls operate Dillin or your selected training fighter. Slide your thumb between the arrows and Crouch. Use a second finger to jump, strike or block. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller.
+The touch controls operate your fighter. Slide your thumb between the arrows and Crouch, or from an arrow up to Jump to leap that way. Use a second finger to strike or block. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller.
 
 Run `node --test tests/prototype.test.mjs tests/combat.test.mjs tests/audio.test.mjs tests/graphics.test.mjs` to check the illustrated game. These tests cover combat, input replay, simulated controllers and touch events. `npm test` runs both games’ tests.
 
@@ -70,7 +70,7 @@ Run `node --test tests/prototype.test.mjs tests/combat.test.mjs tests/audio.test
 
 The illustrated game loads `playtest/combat.js` before the renderer and browser controls. The same classic script runs without a DOM. Call `createFight(difficulty, seed)` for a new match. The default is `normal` with a fixed seed. The cabinet supplies a fresh unsigned 32 bit seed on each start. Call `stepFight(state, first, second)` once per 60 Hz simulation tick, including during intros and round breaks. Each call updates the state in place.
 
-Each seat uses nine bits. Combine the values for held buttons each tick. Zero releases all buttons. Use `null` for the second seat to enable the computer. The local controller also accepts nine values in the same order to preserve analog movement.
+Each seat uses nine bits. Combine the values for held buttons each tick. Zero releases all buttons. Use `null` for either seat to enable the computer there. The local controller also accepts nine values in the same order to preserve analog movement.
 
 | Left | Right | Jump | Punch | Heavy | Special | Block | Crouch | Ultimate |
 |---|---|---|---|---|---|---|---|---|

@@ -1,9 +1,11 @@
 // Browser shell for the illustrated cabinet. Shared rules are in combat.js.
 (() => {
   'use strict';
-  const C = document.querySelector('#g'),
+  const cabinet = document.querySelector('.cabinet'),
+    C = document.querySelector('#g'),
     c = C.getContext('2d'),
     S = document.querySelector('#status'),
+    rivalNote = document.querySelector('#rival-note'),
     startOverlay = document.querySelector('#starting'),
     pauseButton = document.querySelector('#pause'),
     startButton = document.querySelector('#start'),
@@ -11,6 +13,8 @@
     soundButton = document.querySelector('#sound'),
     playButton = document.querySelector('#play'),
     trainButton = document.querySelector('#train'),
+    nextButton = document.querySelector('#next'),
+    friendLink = document.querySelector('#friend'),
     modeSelect = document.querySelector('#mode'),
     arena = document.querySelector('#arena'),
     ultimateButton = document.querySelector('#ultimate'),
@@ -29,6 +33,12 @@
       onReset: () => { if (mode === 'training') start(); },
       onPause: togglePause,
       onBlur: () => { if (!pause) togglePause(); },
+      onUnplug() {
+        if (!run || pause || fight.ended) return;
+        togglePause();
+        noteRival(false);
+        S.textContent = 'Controller disconnected. Reconnect it, or use the keyboard or touch controls.';
+      },
     });
   let fight = createFight();
   const particles = [];
@@ -37,11 +47,17 @@
     mode = 'ai',
     last = 0,
     lastPaint = 0,
-    needsPaint = true;
+    needsPaint = true,
+    seat = 0,
+    rest = 0,
+    typing = false;
   // Combat advances at 60 Hz. Start a quarter step in, so a 60 or 120 Hz
   // screen never lands on the edge where noise skips a step, then doubles one.
   const STEP = 1000 / 60, HEAD_START = STEP / 4;
   let acc = HEAD_START;
+  // Leave the final blow on screen for a second before offering a rematch.
+  const REST = 60;
+  const levels = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   const techniques = [
@@ -86,20 +102,33 @@
   }
 
   function score() {
-    const [a, b] = fight.fighters;
-    return 'Dillin ' + a.score + ' · ' + (mode === 'ai' ? 'CPU ' : 'Habanero ') + b.score;
+    const names = ['Dillin ', 'Habanero '];
+    if (mode === 'ai') names[1 - seat] = 'CPU ';
+    return fight.fighters.map((f, i) => names[i] + f.score).join(' · ');
   }
+  // The styles use this to clear the menus away during a fight on a phone.
+  function showState() {
+    cabinet.dataset.mode = mode;
+    cabinet.dataset.state = pause ? 'paused' : rest < REST ? 'fighting' : 'over';
+  }
+  // Two people need two sets of controls. A phone alone only has one.
+  function noteRival(show) {
+    rivalNote.hidden = !show;
+    S.hidden = show;
+  }
+  const canUse = (query) => matchMedia(query).matches;
   function start() {
     if (startButton.disabled) return;
-    input.clearHeld();
+    input.newMatch();
+    seat = mode === 'local' ? 0 : Number(trainee.value || 0);
     if (mode === 'training') {
-      const seat = Number(trainee.value || 0);
       if (fight.training?.seat !== seat) practice = { best: 0, pair: false, triple: false, ground: false, air: false, ultimate: false };
       fight = createTraining(seat, dummy.value || 'idle');
     } else {
       fight = createFight(difficulty.value, Math.floor(Math.random() * 0x100000000));
     }
     acc = HEAD_START;
+    rest = 0;
     audio.start();
     particles.length = 0;
     run = true;
@@ -111,6 +140,9 @@
     startButton.textContent = fight.training ? 'Reset' : 'Restart';
     if (fight.training) coach();
     else S.textContent = 'First to two rounds wins!';
+    noteRival(mode === 'local' && input.controllers() < 2 &&
+      canUse('(any-pointer: coarse)') && !canUse('(any-pointer: fine)'));
+    showState();
     C.focus({ preventScroll: true });
   }
   function togglePause() {
@@ -118,10 +150,12 @@
     input.clearHeld();
     pause = !pause;
     if (pause) audio.silence();
+    else audio.wake();
     needsPaint = true;
     pauseButton.textContent = pause ? 'Resume' : 'Pause';
     if (fight.training) coach();
     else S.textContent = (pause ? 'Paused · ' : '') + score();
+    showState();
     if (!pause) C.focus({ preventScroll: true });
   }
   function burst(x, y, color, n = 16) {
@@ -135,34 +169,7 @@
         color,
       });
   }
-  function update() {
-    if (!run || pause || fight.ended) return;
-    if (fight.delay) {
-      input.clearTaps();
-      const round = fight.round;
-      stepFight(fight);
-      audio.track(fight);
-      if (fight.round !== round) {
-        particles.length = 0;
-        S.textContent = 'Round ' + fight.round + ' · ' + score();
-      }
-      return;
-    }
-    const single = mode !== 'local';
-    stepFight(fight, input.read(0, single), single ? null : input.read(1, false), burst);
-    audio.track(fight);
-    if (fight.training) coach();
-    if (fight.roundComplete) {
-      const [a, b] = fight.fighters;
-      const result = a.hp === b.hp ? 'Draw' : 'Round ' + fight.round;
-      S.textContent = result + ' · ' + score();
-      if (fight.ended) {
-        pauseButton.disabled = true;
-        startButton.textContent = 'Rematch';
-        S.textContent = (a.score === 2 ? 'Dillin wins!' : 'Habanero wins!') + ' · ' + score();
-      }
-      if (fight.timer === 0) return;
-    }
+  function moveParticles() {
     for (let i = particles.length - 1; i >= 0; i--) {
       let p = particles[i];
       p.x += p.vx;
@@ -171,8 +178,68 @@
       if (--p.life <= 0) particles.splice(i, 1);
     }
   }
+  function update() {
+    if (!run || pause) return;
+    if (fight.ended) {
+      moveParticles();
+      if (++rest === REST) offerRematch();
+      return;
+    }
+    if (fight.delay) {
+      input.clearTaps();
+      const round = fight.round;
+      stepFight(fight);
+      audio.track(fight);
+      moveParticles();
+      if (fight.round !== round) {
+        particles.length = 0;
+        S.textContent = 'Round ' + fight.round + ' · ' + score();
+      }
+      return;
+    }
+    const single = mode !== 'local';
+    const mine = input.read(0, single);
+    const rival = single ? null : input.read(1, false);
+    if (rival?.some(Boolean)) noteRival(false);
+    const swap = mode === 'ai' && seat === 1;
+    stepFight(fight, swap ? null : mine, swap ? mine : rival, burst);
+    audio.track(fight);
+    if (fight.training) coach();
+    if (fight.roundComplete) {
+      const [a, b] = fight.fighters;
+      const result = a.hp === b.hp ? 'Draw' : 'Round ' + fight.round;
+      S.textContent = result + ' · ' + score();
+      if (fight.ended) {
+        noteRival(false);
+        pauseButton.disabled = true;
+        startButton.textContent = 'Rematch';
+        S.textContent = (a.score === 2 ? 'Dillin wins!' : 'Habanero wins!') + ' · ' + score();
+      }
+    }
+    moveParticles();
+  }
+  // Bring the overlay back with a rematch and one step up or down from here.
+  function offerRematch() {
+    const won = fight.fighters[seat].score === 2;
+    const names = Object.keys(levels);
+    const next = mode === 'ai' && names[names.indexOf(fight.difficulty) + (won ? 1 : -1)];
+    playButton.textContent = 'Rematch';
+    nextButton.hidden = !next;
+    if (next) {
+      nextButton.textContent = 'Try ' + levels[next];
+      nextButton.onclick = () => {
+        difficulty.value = next;
+        start();
+      };
+    }
+    friendLink.hidden = mode !== 'ai' || !!next || !won;
+    trainButton.hidden = mode !== 'ai' || !!next || won;
+    startOverlay.hidden = false;
+    showState();
+    if (typing) playButton.focus({ preventScroll: true });
+  }
   function draw() {
-    const f = fight.fighters[fight.training?.seat ?? 0];
+    const f = fight.fighters[seat];
     const ready = run && !pause && !fight.ended && !fight.delay && f.meter === FULL_METER &&
       f.y === FIGHT_FLOOR && !f.attack && !f.stun && !f.cd && !f.block;
     const label = ready ? 'Ultimate · Ready' : 'Ultimate · ' + f.meter + '%';
@@ -180,7 +247,11 @@
     if (ultimateButton.getAttribute('aria-disabled') !== String(!ready)) {
       ultimateButton.setAttribute('aria-disabled', String(!ready));
     }
-    paintFoodFight(c, { ...fight, arena: arena.value || 'facility', particles, run, pause });
+    paintFoodFight(c, {
+      ...fight, arena: arena.value || 'facility', particles, run, pause,
+      you: mode === 'ai' ? seat : undefined,
+      bell: fight.ended ? rest : fight.roundComplete ? 140 - fight.noticeTicks : undefined,
+    });
   }
   // A timestamp can arrive a little early or late. Read it as the whole
   // screen refresh it stands for, so every frame moves the fight equally.
@@ -196,7 +267,7 @@
     }
     // Keep polling for controller input even on a frozen frame. Only redraw
     // combat on simulation steps, and animate the title at about 20 fps.
-    if (run && !pause && !fight.ended) acc += elapsed(t - last || STEP);
+    if (run && !pause && (!fight.ended || rest < REST)) acc += elapsed(t - last || STEP);
     else acc = HEAD_START;
     last = t;
     let n = 0;
@@ -219,22 +290,31 @@
     if (enabled) audio.disable();
     else {
       soundButton.disabled = true;
-      if (!await audio.enable()) {
+      const ready = await audio.enable();
+      soundButton.disabled = false;
+      if (!ready) {
         soundButton.textContent = 'No audio';
         return;
       }
-      soundButton.disabled = false;
     }
     soundButton.setAttribute('aria-pressed', String(!enabled));
     soundButton.textContent = enabled ? 'Sound off' : 'Sound on';
   };
   window.addEventListener('pagehide', () => audio.silence());
+  for (const type of ['pointerdown', 'pointerup', 'keydown']) {
+    window.addEventListener(type, () => {
+      typing = type === 'keydown';
+      audio.wake();
+    });
+  }
   startButton.onclick = start;
-  pauseButton.onclick = togglePause;
+  // Pause takes the place of Start. Ignore the second half of a double click.
+  pauseButton.onclick = (event) => { if (!(event?.detail > 1)) togglePause(); };
   function chooseMode(next) {
     mode = next;
     difficultyLabel.hidden = mode !== 'ai';
-    fighterLabel.hidden = rivalLabel.hidden = feedback.hidden = mode !== 'training';
+    fighterLabel.hidden = mode === 'local';
+    rivalLabel.hidden = feedback.hidden = mode !== 'training';
     start();
   }
   modeSelect.onchange = (e) => chooseMode(e.target.value);
@@ -242,7 +322,12 @@
     modeSelect.value = 'training';
     chooseMode('training');
   };
-  trainee.onchange = dummy.onchange = start;
+  dummy.onchange = start;
+  trainee.onchange = () => {
+    if (run) return start();
+    seat = Number(trainee.value);
+    needsPaint = true;
+  };
   arena.onchange = () => {
     needsPaint = true;
     C.focus({ preventScroll: true });
