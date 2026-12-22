@@ -571,7 +571,41 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.restore();
   }
 
+  // Combat holds its final tick once a round is decided. Finish the winner's
+  // swing and lay a fighter with no health on his back. Drawing only.
+  const FALL = 25;
+  function settle(f, ticks) {
+    const y = Math.min(GROUND, f.y + .4 * ticks * ticks);
+    const pose = { ...f, y, stun: 0, block: false, crouch: false, walking: false };
+    if (!f.hp) return { ...pose, attack: '', fall: Math.min(1, ticks / FALL) };
+    const t = f.t + ticks;
+    const swinging = f.attack && t <= (FIGHT_ULTIMATES[f.attack]?.end ?? FIGHT_ATTACK_IMPACT[f.attack] + 23);
+    return { ...pose, crouch: f.crouch && !!swinging, attack: swinging ? f.attack : '', t: swinging ? t : 0 };
+  }
+
+  // Tip over the back heel. Near a wall the boots skid forward to make room.
+  function knockout(c, f) {
+    const { left, width, anchor } = poses[0];
+    const { top, height, baseline, scale } = rows[f.id];
+    const edge = 30; // The painted heel and back start this far into the sheet.
+    const heel = anchor * scale - edge;
+    const drop = Math.min(1, f.fall / .8) ** 2;
+    const bounce = Math.sin(Math.max(0, f.fall - .8) * 5 * Math.PI) * .07;
+    const rest = Math.max(208, Math.min(W - 208, f.x - f.face * (heel + 24)));
+    const start = f.x - f.face * heel;
+    const x = start + (rest - start) * drop;
+    oval(c, x - f.face * 95 * drop, GROUND + 5, 60 + 50 * drop, 9, '#05090bb0');
+    if (!fighters.naturalWidth) return;
+    c.save();
+    c.translate(x, f.y + 5 * drop);
+    c.scale(f.face, 1);
+    c.rotate(-1.67 * (drop - bounce));
+    c.drawImage(fighters, left, top, width, height, -edge, -baseline * scale, width * scale, height * scale);
+    c.restore();
+  }
+
   function fighter(c, f, time, paused) {
+    if (f.fall !== undefined) return knockout(c, f);
     const airborne = GROUND - f.y;
     oval(c, f.x, GROUND + 4, Math.max(26, 61 - airborne * .24), 8, airborne ? '#05090b64' : '#05090bb0');
     const ultimate = FIGHT_ULTIMATES[f.attack];
@@ -667,11 +701,12 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
   }
 
   // Keep the play area clear, even when the fighters jump into a corner.
-  function comboBadge(c, f) {
+  function comboBadge(c, f, zoom) {
     if (!(f.combo >= 2 && f.comboTicks > 0)) return;
-    const scale = 1 + Math.max(0, f.comboTicks - 52) * .013;
+    const size = Math.min(1.35, zoom);
+    const scale = size * (1 + Math.max(0, f.comboTicks - 52) * .013);
     c.save();
-    c.translate(f.id ? W - 147 : 147, 482);
+    c.translate(f.id ? W - 147 * size : 147 * size, 482);
     c.scale(scale, scale);
     c.globalAlpha = Math.min(1, f.comboTicks / 9);
     c.save();
@@ -691,7 +726,8 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
 
   // A separate track stays readable as health falls. The notches mark
   // tenths; the label and bright full bar also signal readiness by shape.
-  function power(c, f, edge, state) {
+  function power(c, f, edge, state, zoom) {
+    const height = 20 * Math.min(1.4, zoom);
     const amount = Math.max(0, Math.min(100, f.meter || 0));
     const full = amount === 100;
     const ready = full && state.run && !state.delay && !state.pause && !state.ended &&
@@ -701,7 +737,7 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.translate(edge, 39);
     c.scale(f.id ? -1 : 1, 1);
     c.fillStyle = ready ? color : '#071016ee';
-    c.fillRect(0, 0, 102, 20);
+    c.fillRect(0, 0, 102, height);
     c.transform(1, 0, -.52, 1, 115, 3);
     c.fillStyle = '#071016ed';
     c.fillRect(-2, -2, 262, 18);
@@ -714,12 +750,17 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.fillStyle = '#071016';
     for (let i = 1; i < 10; i++) c.fillRect(i * 26 - 2, 0, 2, 14);
     c.restore();
-    const label = ready ? 'ULT READY' : full ? 'ULT FULL' : 'POWER ' + amount;
-    text(c, label, edge + (f.id ? -51 : 51), 55, 16, ready ? '#151c1c' : '#fff9df');
+    const label = zoom > 1.1 ? full ? 'ULT' : amount :
+      ready ? 'ULT READY' : full ? 'ULT FULL' : 'POWER ' + amount;
+    text(c, label, edge + (f.id ? -51 : 51), 39 + height * .8, 16 * zoom, ready ? '#151c1c' : '#fff9df');
   }
 
-  function hud(c, state) {
-    const { fighters: players, timer, round, training } = state;
+  // The canvas shrinks to fit a phone. Enlarge its labels to compensate, and
+  // let the move name take the fighter's line so it never hides a jump.
+  function hud(c, state, zoom) {
+    const { fighters: players, timer, round, training, you } = state;
+    const small = zoom > 1.1;
+    const line = 39 + 20 * Math.min(1.4, zoom);
     for (const [i, f] of players.entries()) {
       const edge = i === 0 ? 27 : W - 27;
       c.save();
@@ -743,12 +784,14 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
       c.stroke();
 
       for (let j = 0; !training && j < 2; j++) {
-        const x = 350 - j * 17;
+        // Beside the clock, or under it where larger names need the room.
+        const size = small ? 1.6 : 1;
+        const x = small ? 434 - j * 23 : 350 - j * 17, y = small ? 91 : 55;
         c.beginPath();
-        c.moveTo(x, 49);
-        c.lineTo(x + 5, 55);
-        c.lineTo(x, 61);
-        c.lineTo(x - 5, 55);
+        c.moveTo(x, y - 6 * size);
+        c.lineTo(x + 5 * size, y);
+        c.lineTo(x, y + 6 * size);
+        c.lineTo(x - 5 * size, y);
         c.closePath();
         c.fillStyle = j < f.score ? palette[i] : '#131c1d';
         c.fill();
@@ -756,28 +799,39 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
       }
       c.restore();
       const align = i === 0 ? 'left' : 'right';
-      power(c, f, edge, state);
-      text(c, names[i], edge, 79, 17, palette[i], align);
-      if (training) {
-        const trainee = training.seat === i;
-        const x = i ? W - 330 : 330;
-        c.fillStyle = trainee ? palette[i] : '#132125';
-        c.fillRect(x - 46, 62, 92, 22);
-        text(c, trainee ? 'YOU' : 'DUMMY', x, 79, 16, trainee ? '#081418' : '#ffe9cd');
-      }
+      power(c, f, edge, state, zoom);
       const ultimate = f.attack === 'license' ? 'LICENSE TO DILL' : f.attack === 'scoville' ? 'ONE MILLION SCOVILLE' : '';
       const cue = ultimate || signature[f.attack]?.name || (f.attack === 'special' ? (i ? 'CAPSAICIN CANNON' : 'SEED SHOT') :
         training && f.attack === 'light' ? 'PUNCH' : training && f.attack === 'heavy' ? 'HEAVY' :
         f.attack === 'overhead' ? 'OVERHEAD' : f.attack === 'low' ? 'LOW JAB' :
         f.attack === 'sweep' ? 'SWEEP' : f.block ? (f.crouch ? 'LOW BLOCK' : 'BLOCK') :
         f.crouch ? 'DUCK' : '');
-      comboBadge(c, f);
+      const replace = small && cue;
+      const base = line + 6 + 14 * zoom;
+      if (!replace) text(c, names[i], edge, base, 17 * zoom, palette[i], align);
+      const tag = training ? (training.seat === i ? 'YOU' : 'DUMMY') : you === undefined ? '' : you === i ? 'YOU' : 'CPU';
+      if (tag && !replace) {
+        // Training's wider plate sits by the clock, where the round marks go.
+        const plate = training && !small;
+        const start = plate ? 284 : 35 + c.measureText(names[i]).width;
+        const own = tag === 'YOU';
+        const size = (training ? 16 : 14) * zoom, height = plate ? 22 : size * 1.5;
+        c.font = '850 ' + size + 'px system-ui, sans-serif';
+        const width = plate ? 92 : c.measureText(tag).width + 12;
+        const left = i ? W - start - width : start, top = base - 6 * zoom - height / 2;
+        c.fillStyle = own ? palette[i] : '#132125';
+        c.fillRect(left, top, width, height);
+        text(c, tag, left + width / 2, top + height / 2 + size * .36, size, own ? '#081418' : '#ffe9cd');
+      }
+      comboBadge(c, f, zoom);
       if (cue) {
-        c.font = '850 20px system-ui, sans-serif';
+        const size = small ? 17 * zoom : 20;
+        c.font = '850 ' + size + 'px system-ui, sans-serif';
         const width = c.measureText(cue).width + 16;
+        const top = small ? line + 2 : 89;
         c.fillStyle = ultimate ? palette[i] : '#060c0de8';
-        c.fillRect(i ? edge - width + 8 : edge - 8, 89, width, 30);
-        text(c, cue, edge, 111, 20, ultimate ? '#071016' : f.block ? '#a4edff' : signature[f.attack] ? palette[i] : '#fff4d6', align);
+        c.fillRect(i ? edge - width + 8 : edge - 8, top, width, size * 1.2 + 6);
+        text(c, cue, edge, top + size + 2, size, ultimate ? '#071016' : f.block ? '#a4edff' : signature[f.attack] ? palette[i] : '#fff4d6', align);
       }
     }
     c.fillStyle = '#10191de8';
@@ -787,7 +841,9 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.roundRect(435, 18, 90, 57, 5);
     c.fill();
     c.stroke();
-    if (training) {
+    if (small) {
+      text(c, training ? '\u221e' : String(timer).padStart(2, '0'), 480, 63, 46, timer <= 10 && !training ? '#ff9c6c' : '#fff4d6');
+    } else if (training) {
       text(c, '\u221e', 480, 54, 42, '#fff4d6');
       text(c, 'TRAINING', 480, 68, 12, '#d5ef82');
     } else {
@@ -796,7 +852,7 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     }
   }
 
-  function banner(c, title, note) {
+  function banner(c, title, note, zoom = 1) {
     const shade = c.createLinearGradient(0, 0, W, 0);
     shade.addColorStop(0, '#09101000');
     shade.addColorStop(.24, '#091010df');
@@ -805,25 +861,32 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.fillStyle = shade;
     c.fillRect(0, 180, W, 102);
     const size = title.length > 17 ? 42 : 58;
-    text(c, title, W / 2, note ? 234 : 250, size, '#fff4d6', 'center', 'Impact, Arial Black, sans-serif');
-    if (note) text(c, note, W / 2, 259, 14, '#e1f39d');
+    text(c, title, W / 2, note ? 268 : 250, size, '#fff4d6', 'center', 'Impact, Arial Black, sans-serif');
+    if (note) text(c, note, W / 2, 211, 26 * Math.min(1.25, zoom), '#e1f39d');
   }
 
+  // Pass width, the canvas width on screen, to keep labels readable on a
+  // phone. Pass bell, the ticks since a round was decided, to play a fall.
   return function paint(c, state) {
     const time = performance.now() / 1000;
+    const zoom = state.width ? Math.max(1, Math.min(1.7, 620 / state.width)) : 1;
+    const { bell } = state;
+    const over = bell !== undefined;
+    const players = over ? state.fighters.map(f => settle(f, reduced?.matches ? FALL : bell)) : state.fighters;
     stage(c, time, state.arena);
     // Keep a diving or dashing fighter's hand visible at close quarters.
-    const [a, b] = state.fighters;
+    const [a, b] = players;
     ultimateField(c, a, b);
     ultimateField(c, b, a);
-    const above = (a.attack === 'dive' || a.attack === 'surge') && !b.attack;
+    const above = ((a.attack === 'dive' || a.attack === 'surge') && !b.attack) || b.fall !== undefined;
     fighter(c, above ? b : a, time, state.pause);
     fighter(c, above ? a : b, time, state.pause);
-    projectiles(c, state.projectiles);
+    projectiles(c, over ? state.projectiles.map(q => ({ ...q, x: q.x + q.vx * bell })) : state.projectiles);
     particles(c, state.particles);
-    hud(c, state);
+    hud(c, { ...state, fighters: players }, zoom);
     if (state.pause) banner(c, 'PAUSED');
-    else if (state.run && state.ended) banner(c, state.notice, 'START / REMATCH TO PLAY AGAIN');
-    else if (state.run && state.noticeTicks) banner(c, state.notice);
+    else if (state.run && (state.ended || state.noticeTicks)) {
+      banner(c, state.notice, over ? state.fighters.some(f => !f.hp) ? 'K.O.' : 'TIME!' : '', zoom);
+    }
   };
 }

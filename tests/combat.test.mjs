@@ -845,3 +845,139 @@ test('a room saved before power meters can resume in the middle of a linked jab'
   assert.deepEqual([me.combo, me.meter, rival.meter], [2, 40, 20]);
   assert.deepEqual(copy, JSON.parse(JSON.stringify(copy)));
 });
+
+// Uneven presses, repeatable from a seed. No player jumps like a metronome.
+const uneven = (seed, tick, period) => {
+  const roll = Math.imul(Math.floor(tick / period) + seed * 7919 + 1, 2654435761) >>> 8;
+  const since = tick % period - roll % 6;
+  return since >= 0 && since < 4;
+};
+const jumpIns = {
+  heavy: (tick, seed, me, rival) => me.y < 426 ? (Math.abs(rival.x - me.x) < 122 ? HEAVY : 0) :
+    uneven(seed, tick, 14) ? JUMP : 0,
+  special: (tick, seed) => (uneven(seed, tick, 14) ? JUMP : 0) | (uneven(seed, tick + 7, 14) ? SPECIAL : 0),
+  dive: (tick, seed, me) => me.y < 426 ? (me.vy > -7 ? SPECIAL : 0) : uneven(seed, tick, 14) ? JUMP : 0,
+};
+function winsAgainstComputer(difficulty, seat, plan, matches = 8) {
+  let wins = 0;
+  for (let seed = 0; seed < matches; seed++) {
+    const fight = createFight(difficulty, seed * 7919 + 13);
+    for (let tick = 0; tick < 36000 && !fight.ended; tick++) {
+      const me = fight.fighters[seat], rival = fight.fighters[1 - seat];
+      const mask = (me.x < rival.x ? RIGHT : LEFT) | plan(tick, seed, me, rival);
+      stepFight(fight, seat ? null : mask, seat ? mask : null);
+    }
+    assert.equal(fight.ended, true);
+    wins += Number(fight.fighters[seat].score === 2);
+  }
+  return wins;
+}
+
+test('jumping in with the same strike loses on Hard, which is never easier than Normal', () => {
+  for (const seat of [0, 1]) for (const [name, plan] of Object.entries(jumpIns)) {
+    const [easy, normal, hard] = ['easy', 'normal', 'hard'].map(level => winsAgainstComputer(level, seat, plan));
+    const record = name + ' from seat ' + seat + ': ' + [easy, normal, hard];
+    assert.ok(hard <= 1, record);
+    assert.ok(hard <= normal && normal < easy, record);
+    assert.ok(easy >= 7, 'Easy stays open to a first timer. ' + record);
+  }
+});
+
+test('hopping in to jab low beats Easy, while Hard learns to duck behind its guard', () => {
+  const hop = (tick, seed, me, rival) => me.y < 426 ? 0 : Math.abs(rival.x - me.x) < 100 ?
+    DOWN | (uneven(seed, tick, 12) ? PUNCH : 0) : uneven(seed, tick, 14) ? JUMP : 0;
+  for (const seat of [0, 1]) {
+    const [easy, hard] = ['easy', 'hard'].map(level => winsAgainstComputer(level, seat, hop));
+    assert.ok(easy === 8 && hard <= 4, 'Seat ' + seat + ': ' + [easy, hard]);
+  }
+});
+
+test('dropping to Easy during a round never leaves the computer stuck behind its guard', () => {
+  for (const level of ['normal', 'hard']) for (let seed = 0; seed < 12; seed++) {
+    const fight = createFight(level, seed * 733 + 5);
+    advance(fight, 230, RIGHT, null);
+    advance(fight, 24, RIGHT | JUMP, null);
+    if (fight.roundComplete) continue;
+    fight.difficulty = 'easy';
+    // Stand still. Easy should walk in and attack like any other opening.
+    let guarded = 0, ticks = 0;
+    for (; ticks < 600 && !fight.roundComplete; ticks++) {
+      stepFight(fight, 0, null);
+      guarded += Number(fight.fighters[1].block);
+    }
+    assert.ok(guarded < ticks / 4, level + ' ' + seed + ': guarded ' + guarded + ' of ' + ticks);
+  }
+});
+
+test('landing first and sweeping beats a computer that stands and guards against jump-ins', () => {
+  const fight = createFight('hard', 5);
+  advance(fight, 80, 0, null);
+  const [player, cpu] = fight.fighters;
+  const place = () => {
+    Object.assign(player, { x: 640, y: 426, vy: 0, hp: 100, attack: '', t: 0, cd: 0, stun: 0 });
+    Object.assign(cpu, { x: 800, y: 426, vy: 0, hp: 100, attack: '', t: 0, cd: 0, stun: 0, block: false });
+    fight.projectiles.length = 0;
+  };
+  // Teach it to expect a strike from the air.
+  for (let i = 0; i < 8; i++) {
+    place();
+    for (let tick = 0; tick < 70; tick++) stepFight(fight, RIGHT | (tick ? 0 : JUMP) | (tick === 30 ? HEAVY : 0), null);
+  }
+  assert.ok(fight.cpu.dives >= 5);
+  let guarded = 0, swept = 0;
+  for (let i = 0; i < 12; i++) {
+    place();
+    let sweeping = false;
+    for (let tick = 0; tick < 90 && cpu.hp === 100 && player.hp === 100; tick++) {
+      const landed = tick > 2 && player.y === 426;
+      if (landed && cpu.block && !cpu.crouch) sweeping = true;
+      stepFight(fight, landed ? DOWN | (sweeping ? HEAVY : 0) : RIGHT | (tick ? 0 : JUMP), null);
+    }
+    guarded += Number(sweeping);
+    swept += Number(cpu.hp < 100 && player.attack === 'sweep');
+  }
+  assert.ok(guarded >= 6 && swept >= guarded / 2, 'Guarded ' + guarded + ', swept ' + swept);
+});
+
+test('the computer fights a full match from either seat, even across an older mid-round save', () => {
+  const plans = [
+    (tick, me, rival) => (me.x < rival.x ? RIGHT : LEFT) | (tick % 40 < 5 ? HEAVY : 0),
+    (tick, me, rival) => tick % 90 < 45 ? BLOCK : (me.x < rival.x ? RIGHT : LEFT) | (tick % 30 < 5 ? PUNCH : 0),
+  ];
+  for (const level of ['easy', 'normal', 'hard']) for (const seat of [0, 1]) for (const plan of plans) {
+    const fight = createFight(level, 41);
+    const play = (state, ticks) => {
+      for (let i = 0; i < ticks && !state.ended; i++) {
+        const mask = plan(i, state.fighters[seat], state.fighters[1 - seat]);
+        stepFight(state, seat ? null : mask, seat ? mask : null);
+      }
+    };
+    play(fight, 700);
+    const copy = JSON.parse(JSON.stringify(fight));
+    // Fights saved by the previous cabinet have none of these fields.
+    const older = JSON.parse(JSON.stringify(fight));
+    for (const key of ['expect', 'air', 'dives', 'alert', 'brake', 'punish', 'finish', 'wary', 'landed', 'lows']) delete older.cpu?.[key];
+    for (const state of [fight, copy, older]) play(state, 30000);
+    assert.equal(JSON.stringify(fight), JSON.stringify(copy));
+    for (const state of [fight, older]) {
+      assert.equal(state.ended, true);
+      assert.ok(state.fighters.every(f => Number.isFinite(f.x) && Number.isFinite(f.hp)));
+    }
+  }
+});
+
+test('Dillin as the computer never answers a jump with Brine Blast, which cannot reach it', () => {
+  let answered = 0;
+  for (const level of ['easy', 'normal', 'hard']) for (let seed = 0; seed < 6; seed++) {
+    const fight = createFight(level, seed * 733);
+    let last = '', high = 0;
+    for (let tick = 0; tick < 5000 && !fight.ended; tick++) {
+      const [cpu, me] = fight.fighters;
+      high = me.y < 380 ? high + 1 : 0;
+      stepFight(fight, null, (cpu.x > me.x ? RIGHT : LEFT) | (uneven(seed, tick, 14) ? JUMP : 0));
+      if (cpu.attack !== last && high > 22) answered += Number(cpu.attack === 'blast');
+      last = cpu.attack;
+    }
+  }
+  assert.equal(answered, 0);
+});

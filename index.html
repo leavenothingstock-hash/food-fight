@@ -15,7 +15,7 @@
   <script defer src="playtest/game.js"></script>
 </head>
 <body>
-  <main class="cabinet">
+  <main class="cabinet" data-state="ready">
     <header class="marquee">
       <div>
         <p class="series">DOUBLE-O-DILL</p>
@@ -32,6 +32,8 @@
           <p class="matchup"><span>Double-O-Dill</span> <b>VS</b> <span>Herr Habanero</span></p>
           <div class="launch">
             <button type="button" id="play" disabled>Loading…</button>
+            <button type="button" id="next" hidden></button>
+            <a id="friend" href="https://play.dillin.org/#game=food-fight" target="_top" hidden>Fight a friend</a>
             <button type="button" id="train" disabled>Training</button>
           </div>
         </div>
@@ -52,8 +54,8 @@
     </div>
     <div class="deck">
       <div class="actions">
-        <button type="button" id="start" disabled>Start</button>
         <button type="button" id="pause" disabled>Pause</button>
+        <button type="button" id="start" disabled>Start</button>
         <label class="mode arena"><span>Arena</span>
           <select id="arena" aria-label="Arena">
             <option value="facility">Pickle Facility</option>
@@ -76,7 +78,7 @@
           <option value="hard">Hard</option>
         </select>
       </label>
-      <label class="mode fighter" hidden><span>You</span>
+      <label class="mode fighter"><span>You</span>
         <select id="trainee" aria-label="Your fighter">
           <option value="0">Dillin</option>
           <option value="1">Habanero</option>
@@ -97,6 +99,7 @@
         <span>Best <b id="best">0</b></span>
       </div>
       <p id="status" role="status">First to two rounds wins!</p>
+      <p id="rival-note" role="status" hidden>Habanero needs a keyboard or a second controller. To use two phones, choose <a href="https://play.dillin.org/#game=food-fight" target="_top">Online</a>.</p>
     </div>
     <p class="quick-keys">
       <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>S</kbd> Crouch · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Special · <kbd>R</kbd> Block · <kbd>T</kbd> Ultimate · <kbd>P</kbd> Pause
@@ -105,6 +108,7 @@
       <summary>Controls &amp; moves</summary>
       <div class="bindings">
         <p><kbd>Enter</kbd> Start or rematch · <kbd>P</kbd> Pause or resume · First to two rounds wins.</p>
+        <p><strong>vs Computer</strong> Play as either fighter with the first keyboard layout, touch or your controller.</p>
         <p><strong>Training</strong> Choose either fighter and a rival action. Use the first keyboard layout, touch or your controller. Practice with full power and no timer. Reset with Enter or the controller View button.</p>
         <p><strong>Combo</strong> Get close. Tap Punch, then Heavy. For three hits, tap Punch twice, then Heavy. Leave less than a quarter second between taps. A block breaks your streak.</p>
         <p><strong>Power</strong> Land a hit, take damage or block a strike to charge up. At 100%, tap Ultimate on the ground. Guard or jump to escape a rival’s Ultimate.</p>
@@ -116,7 +120,7 @@
         <p><strong>Dillin</strong> <kbd>A</kbd> <kbd>D</kbd> Move · <kbd>S</kbd> Crouch · <kbd>W</kbd> Jump · <kbd>F</kbd> Punch · <kbd>G</kbd> Heavy · <kbd>H</kbd> Seed shot · <kbd>R</kbd> Block · <kbd>T</kbd> Ultimate</p>
         <p><strong>Habanero</strong> <kbd>←</kbd> <kbd>→</kbd> Move · <kbd>↓</kbd> Crouch · <kbd>↑</kbd> Jump · <kbd>J</kbd> Punch · <kbd>K</kbd> Heavy · <kbd>L</kbd> Capsaicin Cannon · <kbd>U</kbd> Block · <kbd>I</kbd> Ultimate</p>
         <p><strong>Gamepad</strong> Left stick or D-pad Move, down to crouch · A / Cross Jump · X / Square Punch · Y / Triangle Heavy · B / Circle Special · LB / L1 Block · RB / R1 Ultimate · Menu / Options Start, pause, or rematch</p>
-        <p class="touch-help"><strong>Touch</strong> The buttons control Dillin or your chosen training fighter. Hold a direction and tap Jump, or slide between an arrow and Crouch to duck. For local two player fights, use a keyboard or second controller for Habanero.</p>
+        <p class="touch-help"><strong>Touch</strong> The buttons control your fighter. Slide from an arrow up to Jump to leap that way. Slide between an arrow and Crouch to duck. When two players share a device, Habanero needs a keyboard or a second controller.</p>
       </div>
     </details>
   </main>

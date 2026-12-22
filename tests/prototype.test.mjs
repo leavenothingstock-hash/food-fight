@@ -10,7 +10,7 @@ function makePad(index) {
   };
 }
 
-function startPrototype({ loading = false } = {}) {
+function startPrototype({ loading = false, touchOnly = false } = {}) {
   const elements = new Map();
   const keys = {};
   const documentEvents = {};
@@ -23,6 +23,8 @@ function startPrototype({ loading = false } = {}) {
       classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
       held: () => classes.has('held'),
       setPointerCapture() {},
+      // Every button here is 80 by 80. Slides aim at the middle by default.
+      getBoundingClientRect: () => ({ left: action - 40, right: action + 40, top: -40, bottom: 40 }),
       addEventListener(type, handler) { this[type] = handler; },
     };
   });
@@ -30,6 +32,7 @@ function startPrototype({ loading = false } = {}) {
   let lastDraw;
   let paints = 0;
   let art;
+  let resize;
   let time = 0;
   const pads = [];
   const context = createContext({
@@ -38,7 +41,9 @@ function startPrototype({ loading = false } = {}) {
         if (selector === '#ultimate') elements.set(selector, buttons[8]);
         if (!elements.has(selector)) {
           elements.set(selector, {
-            disabled: true, getContext() {}, focus() {},
+            disabled: true, dataset: {}, focused: 0,
+            getContext: () => ({ setTransform() {} }),
+            focus() { this.focused++; },
             addEventListener(type, handler) { this[type] = handler; },
           });
         }
@@ -48,7 +53,18 @@ function startPrototype({ loading = false } = {}) {
       elementFromPoint: (index) => buttons[index],
       addEventListener(type, handler) { documentEvents[type] = handler; },
     },
-    window: { addEventListener: (type, handler) => { keys[type] = handler; } },
+    window: {
+      addEventListener(type, handler) {
+        const earlier = keys[type];
+        keys[type] = (event) => { earlier?.(event); handler(event); };
+      },
+    },
+    ResizeObserver: class {
+      constructor(callback) { resize = (width) => callback([{ contentRect: { width } }]); }
+      observe() {}
+    },
+    devicePixelRatio: 2,
+    matchMedia: (query) => ({ matches: query.includes('coarse') === touchOnly }),
     navigator: { getGamepads: () => pads },
     requestAnimationFrame: (callback) => { frame = callback; },
     createFightRenderer(events) {
@@ -64,11 +80,12 @@ function startPrototype({ loading = false } = {}) {
     runInContext(readFileSync(new URL('../playtest/' + filename, import.meta.url), 'utf8'), context);
   }
 
-  function tick(count, hz = 60) {
+  // Offset feeds the uneven timestamps of a real screen to the same clock.
+  function tick(count, hz = 60, offset = () => 0) {
     const before = paints;
     for (let i = 0; i < count; i++) {
       time += 1000 / hz;
-      frame(time);
+      frame(time + offset(i));
     }
     return paints - before;
   }
@@ -80,7 +97,7 @@ function startPrototype({ loading = false } = {}) {
     context.document.hidden = true;
     documentEvents.visibilitychange();
   };
-  return { elements, keys, pads, tick, press, hide, buttons, art, state: () => lastDraw };
+  return { elements, keys, pads, tick, press, hide, buttons, art, resize, state: () => lastDraw };
 }
 
 test('the cabinet enables both start controls and mode only after wiring input', () => {
@@ -248,6 +265,8 @@ test('short controller taps between simulation steps work on either seat', () =>
     const first = makePad(0);
     const second = makePad(1);
     pads.push(first, second);
+    // Easy cannot react this soon. Normal sometimes opened with a shot here.
+    elements.get('#difficulty').value = 'easy';
     elements.get('#mode').onchange({ target: { value: mode } });
     tick(95);
     first.buttons[0].pressed = true;
@@ -373,6 +392,9 @@ test('the last hit locks the round score and Enter starts a fresh match after tw
     if (i === 0) tick(250);
   }
   assert.equal(state().ended, true);
+  // The loser falls for one more second. Then the picture holds still.
+  const fall = tick(120, 120);
+  assert.ok(fall >= 58 && fall <= 60);
   assert.equal(tick(120, 120), 0);
   assert.equal(elements.get('#start').textContent, 'Rematch');
   assert.match(elements.get('#status').textContent, /Dillin wins!/);
@@ -707,5 +729,333 @@ test('both fighters use touch Ultimates in Training and still need a deliberate 
     press('KeyP');
     tick(2);
     assert.equal(ultimate.getAttribute('aria-disabled'), 'true');
+  }
+});
+
+test('uneven frame times still move the fight one step per frame at 60 Hz and every other at 120 Hz', () => {
+  const noise = (i) => ((i * 37) % 7 - 3) / 10;
+  for (const [hz, frames, steps] of [[60, 300, 300], [59.94, 900, 900], [120, 600, 300]]) {
+    const { elements, tick, state } = startPrototype();
+    tick(5);
+    // Nobody attacks, so nothing cuts the round short.
+    elements.get('#mode').onchange({ target: { value: 'local' } });
+    tick(1, hz);
+    const played = () => 80 - state().delay + (99 - state().timer) * 60 + state().clock;
+    const before = played();
+    // One paint per step rules out a still frame followed by a double.
+    assert.equal(tick(frames, hz, noise), steps, hz + ' Hz');
+    assert.equal(played() - before, steps, hz + ' Hz');
+  }
+});
+
+// Land one shot on a fighter who already lost a round.
+function finishMatch(game, winner) {
+  game.tick(96);
+  const { fighters, projectiles } = game.state();
+  const loser = fighters[1 - winner];
+  fighters[winner].score = 1;
+  loser.hp = 1;
+  const from = winner ? 1 : -1;
+  projectiles.push({ id: winner, x: loser.x + from * 8, vx: -from * 8, y: 326, life: 1 });
+  game.tick(2);
+  assert.equal(game.state().ended, true);
+}
+
+test('a finished match plays out, then offers a rematch and one fitting next step', () => {
+  for (const [level, seat, winner, offer] of [
+    ['easy', 0, 0, 'Try Normal'], ['normal', 0, 0, 'Try Hard'], ['hard', 0, 0, 'friend'],
+    ['easy', 0, 1, 'train'], ['normal', 0, 1, 'Try Easy'], ['hard', 1, 0, 'Try Normal'],
+  ]) {
+    const game = startPrototype();
+    const { elements, tick, press, state } = game;
+    const [cabinet, overlay, next] = ['.cabinet', '#starting', '#next'].map(id => elements.get(id));
+    elements.get('#difficulty').value = level;
+    elements.get('#trainee').value = String(seat);
+    assert.equal(cabinet.dataset.state, undefined);
+    press('Enter');
+    assert.equal(cabinet.dataset.state, 'fighting');
+    finishMatch(game, winner);
+    // The deck keeps its place and nothing covers the fall for a second.
+    assert.equal(elements.get('#start').textContent, 'Rematch');
+    assert.equal(cabinet.dataset.state, 'fighting');
+    assert.equal(overlay.hidden, true);
+    const { bell } = state();
+    tick(30);
+    assert.equal(state().bell, bell + 30);
+    assert.equal(overlay.hidden, true);
+    tick(40);
+    assert.equal(overlay.hidden, false);
+    assert.equal(cabinet.dataset.state, 'over');
+    assert.equal(elements.get('#play').textContent, 'Rematch');
+    assert.equal(next.hidden, !offer.startsWith('Try'));
+    assert.equal(elements.get('#friend').hidden, offer !== 'friend');
+    assert.equal(elements.get('#train').hidden, offer !== 'train');
+    if (next.hidden) elements.get('#play').onclick();
+    else {
+      assert.equal(next.textContent, offer);
+      next.onclick();
+    }
+    tick(2);
+    assert.equal(overlay.hidden, true);
+    assert.equal(state().ended, false);
+    assert.equal(state().difficulty, next.hidden ? level : offer.slice(4).toLowerCase());
+    assert.equal(elements.get('#difficulty').value, state().difficulty);
+  }
+});
+
+test('the rematch button takes focus only from keyboard players, and two players get no computer levels', () => {
+  for (const keyboard of [true, false]) {
+    const game = startPrototype();
+    const { elements, tick, press, keys } = game;
+    elements.get('#mode').onchange({ target: { value: 'local' } });
+    if (keyboard) press('KeyF');
+    else keys.pointerdown({});
+    finishMatch(game, 0);
+    tick(70);
+    assert.equal(elements.get('#play').focused, Number(keyboard));
+    for (const id of ['#next', '#friend', '#train']) assert.equal(elements.get(id).hidden, true);
+  }
+});
+
+test('a player can fight the computer as Habanero with the usual controls', () => {
+  const game = startPrototype();
+  const { elements, tick, press, keys, state, buttons } = game;
+  const you = elements.get('#trainee');
+  tick(5);
+  assert.equal(state().you, 0);
+  // Choosing on the title screen only updates the picture.
+  you.value = '1';
+  you.onchange();
+  tick(1);
+  assert.equal(state().run, false);
+  assert.equal(state().you, 1);
+  press('Enter');
+  tick(90);
+  const [dillin, habanero] = state().fighters;
+  keys.keydown({ code: 'KeyA', preventDefault() {} });
+  tick(20);
+  keys.keyup({ code: 'KeyA' });
+  assert.ok(habanero.x < 700);
+  assert.ok(state().cpu, 'The computer plays the other seat');
+  assert.ok(dillin.x > 220);
+  habanero.meter = 100;
+  Object.assign(habanero, { attack: '', stun: 0, cd: 0, block: false, y: 426 });
+  tick(1);
+  assert.equal(buttons[8]['aria-disabled'], 'false');
+  press('KeyP');
+  assert.equal(elements.get('#status').textContent, 'Paused · CPU 0 · Habanero 0');
+  // Two players always keep their own seats.
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  assert.equal(elements.get('.fighter').hidden, true);
+  tick(90);
+  keys.keydown({ code: 'KeyD', preventDefault() {} });
+  tick(20);
+  keys.keyup({ code: 'KeyD' });
+  assert.ok(state().fighters[0].x > 260);
+  assert.equal(state().you, undefined);
+  elements.get('#mode').onchange({ target: { value: 'ai' } });
+  assert.equal(elements.get('.fighter').hidden, false);
+  finishMatch(game, 1);
+  assert.equal(elements.get('#status').textContent, 'Habanero wins! · CPU 0 · Habanero 2');
+});
+
+test('menus restored by the Back button match the fight they start', () => {
+  const seat = 1;
+  for (const late of [false, true]) for (const mode of ['local', 'training', 'ai']) {
+    const { elements, keys, tick, press, state, art } = startPrototype({ loading: true });
+    if (late) art.onReady();
+    elements.get('#mode').value = mode;
+    elements.get('#trainee').value = String(seat);
+    if (late) keys.pageshow({});
+    else art.onReady();
+    tick(5);
+    assert.equal(state().run, false);
+    assert.equal(state().you, mode === 'ai' ? seat : undefined);
+    assert.equal(elements.get('.difficulty').hidden, mode !== 'ai');
+    assert.equal(elements.get('.fighter').hidden, mode === 'local');
+    assert.equal(elements.get('#feedback').hidden, mode !== 'training');
+    press('Enter');
+    // Coming back to a page that kept its fight changes nothing.
+    keys.pageshow({});
+    tick(100);
+    assert.equal(!!state().training, mode === 'training');
+    assert.equal(!!state().cpu, mode === 'ai');
+  }
+});
+
+test('one thumb slides from an arrow onto Jump to leap that way, and steers back out of it', () => {
+  const { elements, tick, state, buttons } = startPrototype();
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  tick(96);
+  const [player] = state().fighters;
+  const [left, right, jump, , , , , duck] = buttons;
+  const at = (clientX, clientY = 0) => ({ pointerId: 1, button: 0, preventDefault() {}, clientX, clientY });
+  right.pointerdown(at(1));
+  tick(5);
+  // Grazing the edge of Jump keeps walking.
+  right.pointermove(at(2, 36));
+  tick(3);
+  assert.equal(player.y, 426);
+  assert.ok(!jump.held());
+  right.pointermove(at(2, 20));
+  tick(10);
+  assert.ok(player.y < 426 && player.vx > 0);
+  assert.ok(jump.held() && right.held());
+  // Staying there never jumps again. Leaving and returning does.
+  tick(60);
+  assert.equal(player.y, 426);
+  right.pointermove(at(1));
+  assert.ok(!jump.held() && right.held());
+  tick(2);
+  right.pointermove(at(2));
+  tick(6);
+  assert.ok(player.y < 426);
+  right.pointerup(at(2));
+  assert.ok(!jump.held() && !right.held());
+  tick(70);
+  // From Crouch the jump goes straight up.
+  duck.pointerdown(at(7));
+  tick(3);
+  assert.ok(player.crouch);
+  duck.pointermove(at(2));
+  tick(8);
+  assert.ok(player.y < 426 && Math.abs(player.vx) < .1);
+  assert.ok(jump.held() && !duck.held());
+  duck.pointerup(at(2));
+  tick(60);
+  // A thumb that starts on Jump can steer in the air.
+  jump.pointerdown(at(2));
+  tick(4);
+  jump.pointermove(at(0));
+  tick(6);
+  assert.ok(player.y < 426 && player.vx < 0);
+  assert.ok(left.held() && !jump.held());
+  jump.pointerup(at(0));
+  tick(60);
+  assert.equal(player.y, 426);
+});
+
+test('a flick across another button on the way up to Jump keeps the first arrow', () => {
+  const { elements, tick, state, buttons } = startPrototype();
+  elements.get('#mode').onchange({ target: { value: 'local' } });
+  tick(96);
+  const [player] = state().fighters;
+  const [, right] = buttons;
+  const at = (clientX, timeStamp) => ({ pointerId: 1, button: 0, preventDefault() {}, clientX, clientY: 0, timeStamp });
+  for (const crossing of [40, 900]) {
+    right.pointerdown(at(1, 1000));
+    right.pointermove(at(7, 1000 + crossing));
+    right.pointermove(at(2, 1060 + crossing));
+    tick(8);
+    assert.ok(player.y < 426 && player.vx > 0, crossing + ' ms');
+    right.pointerup(at(2, 1100 + crossing));
+    tick(70);
+  }
+});
+
+test('a phone alone explains what the second player needs until somebody joins', () => {
+  const start = (options, count = 0) => {
+    const game = startPrototype(options);
+    for (let i = 0; i < count; i++) game.pads.push(makePad(i));
+    game.tick(2);
+    game.elements.get('#mode').onchange({ target: { value: 'local' } });
+    return { ...game, note: game.elements.get('#rival-note'), status: game.elements.get('#status') };
+  };
+  assert.equal(start({}).note.hidden, true);
+  assert.equal(start({ touchOnly: true }, 2).note.hidden, true);
+  const { note, status, tick, press, state, elements } = start({ touchOnly: true }, 1);
+  assert.equal(note.hidden, false);
+  assert.equal(status.hidden, true);
+  tick(96);
+  press('KeyF');
+  tick(20);
+  assert.equal(note.hidden, false, 'The first player does not count');
+  assert.equal(state().run, true, 'The fight is never blocked');
+  press('KeyJ');
+  tick(2);
+  assert.equal(note.hidden, true);
+  assert.equal(status.hidden, false);
+  elements.get('#mode').onchange({ target: { value: 'ai' } });
+  assert.equal(note.hidden, true);
+});
+
+test('unplugging a controller in use pauses once, while an idle one never interrupts', () => {
+  const { elements, pads, tick, press, state } = startPrototype();
+  const status = elements.get('#status');
+  const [first, idle] = [makePad(0), makePad(1)];
+  pads.push(first, idle);
+  press('Enter');
+  tick(96);
+  first.buttons[2].pressed = true;
+  tick(2);
+  first.buttons[2].pressed = false;
+  tick(2);
+  pads.splice(1, 1);
+  tick(2);
+  assert.equal(state().pause, false);
+  pads.length = 0;
+  tick(2);
+  assert.equal(state().pause, true);
+  assert.equal(status.textContent, 'Controller disconnected. Reconnect it, or use the keyboard or touch controls.');
+  // Carry on without it, then with it again under a new number.
+  press('KeyP');
+  tick(20);
+  assert.equal(state().pause, false);
+  const woken = makePad(3);
+  woken.buttons[7].pressed = false;
+  pads.push(woken);
+  woken.axes[0] = 1;
+  const { x } = state().fighters[0];
+  tick(10);
+  assert.ok(state().fighters[0].x > x);
+  pads.length = 0;
+  tick(2);
+  assert.equal(state().pause, true);
+  // A new match forgets who used which controller.
+  pads.push(makePad(0));
+  tick(2);
+  press('Enter');
+  press('KeyP');
+  tick(1);
+  elements.get('#start').onclick();
+  tick(96);
+  pads.length = 0;
+  tick(2);
+  assert.equal(state().pause, false);
+});
+
+test('the canvas follows its size on screen, sharpens to a limit and repaints while paused', () => {
+  for (const [touchOnly, sizes] of [
+    [false, [[1576, 1920], [824, 1648], [300, 960]]],
+    [true, [[374, 960], [590, 1184], [900, 1280]]],
+  ]) {
+    const { elements, tick, press, state, resize } = startPrototype({ touchOnly });
+    const canvas = elements.get('#g');
+    press('Enter');
+    tick(100);
+    press('KeyP');
+    tick(5);
+    for (const [width, pixels] of sizes) {
+      resize(width);
+      assert.equal(canvas.width, pixels);
+      assert.equal(canvas.height, pixels * 9 / 16);
+      assert.equal(state().width, width);
+      assert.ok(state().pause);
+    }
+    assert.equal(tick(10), 0);
+  }
+});
+
+test('the sound button can be tried again after audio fails to open', async () => {
+  const { elements } = startPrototype();
+  const sound = elements.get('#sound');
+  sound.getAttribute = key => sound[key];
+  sound.setAttribute = (key, value) => { sound[key] = value; };
+  sound.setAttribute('aria-pressed', 'false');
+  for (let i = 0; i < 2; i++) {
+    await sound.onclick();
+    assert.equal(sound.textContent, 'No audio');
+    assert.equal(sound.disabled, false);
+    assert.equal(sound['aria-pressed'], 'false');
   }
 });

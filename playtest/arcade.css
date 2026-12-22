@@ -20,7 +20,7 @@ body {
   --gutter: 16px;
   --sides: 0px;
   --arena: max(240px, calc((100svh - var(--chrome)) * 16 / 9));
-  width: min(100%, calc(min(1140px, var(--arena)) + var(--sides) + 2 * var(--gutter)));
+  width: min(100%, calc(min(1680px, var(--arena)) + var(--sides) + 2 * var(--gutter)));
   margin: 0 auto;
   padding: max(10px, env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
 }
@@ -52,8 +52,13 @@ button:disabled { color: #9ea7a1; cursor: default; }
 .deck { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 7px 10px; background: #141d1e; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 5px 5px; }
 .actions, .mode { display: flex; gap: 6px; align-items: center; }
 .difficulty[hidden] { display: none; }
-.mode, #status { font-size: .82rem; color: var(--quiet); }
-#status { margin: 0 0 0 auto; }
+.mode, #status, #rival-note { font-size: .82rem; color: var(--quiet); }
+#status, #rival-note { margin: 0 0 0 auto; }
+#rival-note a { color: var(--accent); }
+/* One slip on Restart would wipe out the match, so offer it only when paused.
+   Training keeps its instant Reset. Pause waits for something to pause. */
+[data-state="fighting"]:not([data-mode="training"]) #start { display: none; }
+:is([data-state="ready"], [data-state="over"]) #pause { display: none; }
 .controls, .quick-keys { margin: 6px 0 0; color: var(--quiet); font-size: .81rem; }
 .quick-keys { float: right; }
 .controls[open] .bindings { clear: both; }
@@ -212,7 +217,14 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
 }
 
 .launch { display: flex; align-items: center; gap: clamp(6px, 1.5vw, 14px); }
-#train {
+/* The result stays in view above the rematch buttons. */
+[data-state="over"] .starting {
+  place-content: end center;
+  padding-bottom: clamp(4px, 1.6%, 20px);
+  background: linear-gradient(transparent 58%, #0a1010d0);
+}
+[data-state="over"] .matchup { display: none; }
+#train, #next, #friend {
   text-transform: uppercase;
   letter-spacing: .07em;
   font-size: clamp(.72rem, 1.6vw, 1rem);
@@ -223,9 +235,10 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
   border-color: #b9d280;
   box-shadow: 0 4px 0 #34422e, 0 10px 22px #0008;
 }
-#train:hover:not(:disabled) { background: #30422a; }
+#friend:not([hidden]) { display: flex; align-items: center; border: 1px solid #b9d280; border-radius: 3px; line-height: 1.5; text-decoration: none; white-space: nowrap; }
+:is(#train, #next, #friend):hover:not(:disabled) { background: #30422a; }
 #train:disabled { visibility: hidden; }
-@media (any-pointer: coarse) { #train { min-height: 42px; } }
+@media (any-pointer: coarse) { #train, #next, #friend { min-height: 42px; } }
 .mode[hidden] { display: none; }
 #feedback:not([hidden]) {
   display: flex;
@@ -238,7 +251,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
   white-space: nowrap;
 }
 #feedback b, #move-name { font-weight: 850; color: var(--accent); }
-#feedback:not([hidden]) + #status {
+#feedback:not([hidden]) + #status, #rival-note {
   flex-basis: 100%;
   text-align: left;
   color: #fff5de;
@@ -276,7 +289,11 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
 @container (max-width: 435px) {
   .actions { flex: 1 0 100%; }
   .actions button { flex: 1; }
-  .arena select { min-width: 42cqw; }
+  .arena { flex: none; width: 42cqw; }
+  .arena select { width: 100%; }
+  /* Hold Pause at this size so Restart cannot appear under a second tap. */
+  [data-state="fighting"] #pause { flex: none; width: calc(29cqw - 14px); }
+  [data-state="fighting"] .arena { flex: 1; }
   .deck button, .deck select { font-size: clamp(.66rem, 3.35cqw, .82rem); }
   #status { margin-left: 0; flex-basis: 100%; }
 }
@@ -316,4 +333,42 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
   .cabinet:has(#feedback:not([hidden])) { --chrome: 165px; }
   .cabinet { --arena: max(470px, calc((100svh - var(--chrome)) * 16 / 9)); }
   .screen { width: min(100%, calc((100svh - var(--chrome)) * 16 / 9)); margin-inline: auto; }
+}
+
+/* On a phone held sideways, clear the menus away during the fight and give
+   the arena all of the room between the thumbs. They return on Pause. */
+@media (any-pointer: coarse) and (orientation: landscape) and (min-width: 475px) and (max-height: 500px) {
+  .cabinet[data-state="fighting"] {
+    --row: 36px;
+    --notes: 0px;
+    display: grid;
+    grid-template: "move arena arena fight" max-content "move sound pause fight" var(--row) / var(--pad) 1fr 1fr var(--pad);
+    place-content: center stretch;
+    align-items: center;
+    gap: 4px 8px;
+    width: 100%;
+    max-width: 1200px;
+    min-height: 100svh;
+    padding-block: 4px max(4px, env(safe-area-inset-bottom));
+  }
+  /* Coaching in Training and a missing controller still need a line or two. */
+  .cabinet[data-state="fighting"]:is([data-mode="training"], :has(#rival-note:not([hidden]))) {
+    --notes: 40px;
+    grid-template: "move arena arena fight" max-content "move sound pause fight" var(--row) "move hits hits fight" auto "move note note fight" auto / var(--pad) 1fr 1fr var(--pad);
+  }
+  [data-state="fighting"] :is(.marquee, .playfield, .deck, .actions) { display: contents; }
+  [data-state="fighting"] :is(.marquee > :not(#sound), .controls, .mode) { display: none; }
+  [data-state="fighting"]:not([data-mode="training"]) #status { display: none; }
+  [data-state="fighting"] .screen {
+    width: min(100%, calc((100svh - var(--row) - var(--notes) - 14px - env(safe-area-inset-bottom)) * 16 / 9));
+    justify-self: center;
+  }
+  [data-state="fighting"] :is(#sound, #pause, #start) { min-height: var(--row); margin: 0; }
+  [data-state="fighting"] :is(#sound, #pause) { min-width: 6.4rem; }
+  [data-state="fighting"] :is(#sound, #start) { grid-area: sound; justify-self: end; }
+  [data-state="fighting"] #start { justify-self: start; }
+  [data-state="fighting"] #pause { grid-area: pause; justify-self: start; }
+  [data-state="fighting"] #feedback { grid-area: hits; }
+  [data-state="fighting"] :is(#status, #rival-note) { grid-area: note; margin: 0; line-height: 1.2; }
+  [data-state="fighting"] .touch-pad { align-self: center; height: min(260px, 100svh - 16px); max-height: none; }
 }

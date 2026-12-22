@@ -113,6 +113,13 @@ function createFightAudio() {
     }
   }
 
+  // A phone call, a lock screen or another app can suspend the sound. Resume
+  // it on the next press. A muted cabinet has no context to wake.
+  function wake() {
+    if (!context || document.hidden || context.state === 'running' || context.state === 'closed') return;
+    context.resume().catch(() => {});
+  }
+
   // Read events from successive frames, including when a 20 Hz display
   // skips the exact 60 Hz impact tick. Never replay hits after reconnecting.
   function track(frame) {
@@ -151,5 +158,5 @@ function createFightAudio() {
     if (frame.fighters.some(f => f.score > old.fighters[f.id].score)) play(frame.ended ? 'win' : 'bell');
     else if (frame.notice === 'DRAW!' && old.notice !== frame.notice) play('bell');
   }
-  return { enable, disable, silence, track, start: () => { silence(); play('round'); } };
+  return { enable, disable, silence, wake, track, start: () => { silence(); wake(); play('round'); } };
 }
