@@ -215,12 +215,18 @@ function computerActions(state, seat) {
       brain.dives = (brain.dives || 0) + 1;
       brain.alert = 90;
     }
+    // Two low jabs straight out of a landing teach it to duck behind that guard.
+    brain.landed = seen.air ? 30 : Math.max(0, (brain.landed || 0) - 1);
+    if (brain.landed && seen.attack === 'low' && seen.t === 1) brain.lows = (brain.lows || 0) + 1;
     // Its recovery is an opening, whether the strike was blocked or not.
     if (diving && seen.t === Math.max(1, FIGHT_ATTACK_IMPACT[seen.attack] - skill.delay + 2)) {
       brain.punish = chance(skill.punish) ? 24 : 0;
     }
     brain.air = seen.air;
     brain.brake = seen.air ? 24 - skill.delay : Math.max(0, (brain.brake || 0) - 1);
+  } else {
+    // A player can drop to Easy during a round. Let go of a guard held for a jump.
+    brain.brake = brain.alert = brain.wary = brain.punish = 0;
   }
   if (me.stun || me.attack) {
     // After its own attack, stay ready for another jump-in.
@@ -275,7 +281,7 @@ function computerActions(state, seat) {
   if (uppercut && hard && seen.air && !seen.attack && !brain.expect &&
       catches(FIGHT_ATTACK_IMPACT.uppercut, 122, 150)) return down | special;
   if (brain.brake && distance < 230 && (brain.expect || (hard && (seen.attack || brain.punish))) &&
-      (!seen.attack || untilImpact >= 0 || brain.punish)) return guard;
+      (!seen.attack || untilImpact >= 0 || brain.punish)) return guard | (!seen.air && brain.lows >= 2 ? down : 0);
   if (uppercut && !hard && seen.y < FIGHT_FLOOR - 20 && distance < 130 && !me.cd) return down | special;
   if (brain.wary && brain.expect && distance < 230 && !seen.crouch) return guard;
   if (brain.notice || predictable) {

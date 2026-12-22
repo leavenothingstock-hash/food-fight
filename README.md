@@ -58,7 +58,7 @@ Choose **Training** on the title screen or in the Mode menu. Pick either fighter
 
 The timer is off and health refills automatically. Check the readout for your last hit and damage, plus your best combo length. **Reset**, Enter or the controller's View / Select button immediately resets the drill at its starting distance. Resetting or changing the rival keeps your best and goals. Changing fighter or leaving training clears them.
 
-The move name appears under your fighter’s name. A cyan arc marks a low guard. The computer reacts to visible moves after a delay and learns repeated attacks within the round. On Normal and Hard it also learns to stand and guard against jumping strikes, then punches back. Land first and sweep to beat that guard.
+The move name appears under your fighter’s name. A cyan arc marks a low guard. The computer reacts to visible moves after a delay and learns repeated attacks within the round. On Normal and Hard it also learns to stand and guard against jumping strikes, then punches back. Land first and sweep to beat that guard. Keep landing with a low jab and it learns to duck as well.
 
 Choose **Sound off** in the header to turn effects on. The cabinet creates its own short sounds for movement, strikes, guards, projectiles, rounds and the match win. It starts silent on each visit.
 

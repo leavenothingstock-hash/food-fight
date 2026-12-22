@@ -883,6 +883,32 @@ test('jumping in with the same strike loses on Hard, which is never easier than 
   }
 });
 
+test('hopping in to jab low beats Easy, while Hard learns to duck behind its guard', () => {
+  const hop = (tick, seed, me, rival) => me.y < 426 ? 0 : Math.abs(rival.x - me.x) < 100 ?
+    DOWN | (uneven(seed, tick, 12) ? PUNCH : 0) : uneven(seed, tick, 14) ? JUMP : 0;
+  for (const seat of [0, 1]) {
+    const [easy, hard] = ['easy', 'hard'].map(level => winsAgainstComputer(level, seat, hop));
+    assert.ok(easy === 8 && hard <= 4, 'Seat ' + seat + ': ' + [easy, hard]);
+  }
+});
+
+test('dropping to Easy during a round never leaves the computer stuck behind its guard', () => {
+  for (const level of ['normal', 'hard']) for (let seed = 0; seed < 12; seed++) {
+    const fight = createFight(level, seed * 733 + 5);
+    advance(fight, 230, RIGHT, null);
+    advance(fight, 24, RIGHT | JUMP, null);
+    if (fight.roundComplete) continue;
+    fight.difficulty = 'easy';
+    // Stand still. Easy should walk in and attack like any other opening.
+    let guarded = 0, ticks = 0;
+    for (; ticks < 600 && !fight.roundComplete; ticks++) {
+      stepFight(fight, 0, null);
+      guarded += Number(fight.fighters[1].block);
+    }
+    assert.ok(guarded < ticks / 4, level + ' ' + seed + ': guarded ' + guarded + ' of ' + ticks);
+  }
+});
+
 test('landing first and sweeping beats a computer that stands and guards against jump-ins', () => {
   const fight = createFight('hard', 5);
   advance(fight, 80, 0, null);
@@ -930,7 +956,7 @@ test('the computer fights a full match from either seat, even across an older mi
     const copy = JSON.parse(JSON.stringify(fight));
     // Fights saved by the previous cabinet have none of these fields.
     const older = JSON.parse(JSON.stringify(fight));
-    for (const key of ['expect', 'air', 'dives', 'alert', 'brake', 'punish', 'finish', 'wary']) delete older.cpu?.[key];
+    for (const key of ['expect', 'air', 'dives', 'alert', 'brake', 'punish', 'finish', 'wary', 'landed', 'lows']) delete older.cpu?.[key];
     for (const state of [fight, copy, older]) play(state, 30000);
     assert.equal(JSON.stringify(fight), JSON.stringify(copy));
     for (const state of [fight, older]) {
