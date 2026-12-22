@@ -65,6 +65,29 @@
   const levels = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
   const rnd = (a, b) => a + Math.random() * (b - a);
 
+  // Remember the menus for the next visit. Storage can be blocked, full or
+  // hold anything at all, so check every value and play on without it.
+  const STORE = 'dillin-food-fight';
+  function recall() {
+    try {
+      const value = JSON.parse(localStorage.getItem(STORE));
+      return value && typeof value === 'object' ? value : {};
+    } catch {
+      return {};
+    }
+  }
+  function remember(change) {
+    try {
+      localStorage.setItem(STORE, JSON.stringify({ ...recall(), ...change }));
+    } catch {
+      // This visit still keeps its choices in the menus.
+    }
+  }
+  const saved = recall();
+  if (['0', '1'].includes(saved.fighter)) trainee.value = saved.fighter;
+  if (Object.hasOwn(levels, saved.level)) difficulty.value = saved.level;
+  if (['facility', 'hq', 'dam'].includes(saved.arena)) arena.value = saved.arena;
+
   const techniques = [
     { ground: 'blast', air: 'dive', ultimate: 'license', shot: 'Seed shot' },
     { ground: 'uppercut', air: 'surge', ultimate: 'scoville', shot: 'Capsaicin Cannon' },
@@ -134,6 +157,7 @@
     }
     acc = HEAD_START;
     rest = 0;
+    openSound();
     audio.start();
     particles.length = 0;
     run = true;
@@ -235,6 +259,7 @@
       nextButton.textContent = 'Try ' + levels[next];
       nextButton.onclick = () => {
         difficulty.value = next;
+        remember({ level: next });
         start();
       };
     }
@@ -308,8 +333,13 @@
   if (window.self === window.top && window.location?.pathname.startsWith('/games-assets/food-fight/')) {
     document.querySelector('#arcade').hidden = false;
   }
+  function showSound(on) {
+    soundButton.setAttribute('aria-pressed', String(on));
+    soundButton.textContent = on ? 'Sound on' : 'Sound off';
+  }
   soundButton.onclick = async () => {
     const enabled = soundButton.getAttribute('aria-pressed') === 'true';
+    soundOwed = false;
     if (enabled) audio.disable();
     else {
       soundButton.disabled = true;
@@ -320,9 +350,21 @@
         return;
       }
     }
-    soundButton.setAttribute('aria-pressed', String(!enabled));
-    soundButton.textContent = enabled ? 'Sound off' : 'Sound on';
+    showSound(!enabled);
+    remember({ sound: !enabled });
   };
+  // Sound left on last time comes back with the first Start. A browser only
+  // opens audio from a press, so the page cannot do it alone.
+  let soundOwed = saved.sound === true;
+  if (soundOwed) showSound(true);
+  async function openSound() {
+    if (!soundOwed) return;
+    soundOwed = false;
+    const ready = await audio.enable();
+    // Ring the opening bell that a waiting speaker missed.
+    if (ready && run && !pause && fight.delay && fight.round === 1) audio.start();
+    if (!ready && soundButton.getAttribute('aria-pressed') === 'true') showSound(false);
+  }
   window.addEventListener('pagehide', () => audio.silence());
   for (const type of ['pointerdown', 'pointerup', 'keydown']) {
     window.addEventListener(type, () => {
@@ -359,15 +401,18 @@
   };
   dummy.onchange = start;
   trainee.onchange = () => {
+    remember({ fighter: trainee.value });
     if (run) start();
     else readMenus();
   };
   arena.onchange = () => {
+    remember({ arena: arena.value });
     needsPaint = true;
     C.focus({ preventScroll: true });
   };
   difficulty.onchange = () => {
     fight.difficulty = difficulty.value;
+    remember({ level: difficulty.value });
     C.focus({ preventScroll: true });
   };
   // Start shortcuts must wait for the same fighter artwork as the buttons.

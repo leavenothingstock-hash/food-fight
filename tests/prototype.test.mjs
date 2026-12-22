@@ -10,7 +10,7 @@ function makePad(index) {
   };
 }
 
-function startPrototype({ loading = false, touchOnly = false } = {}) {
+function startPrototype({ loading = false, touchOnly = false, storage, audio } = {}) {
   const elements = new Map();
   const keys = {};
   const documentEvents = {};
@@ -44,6 +44,8 @@ function startPrototype({ loading = false, touchOnly = false } = {}) {
             disabled: true, dataset: {}, focused: 0,
             getContext: () => ({ setTransform() {} }),
             focus() { this.focused++; },
+            getAttribute(key) { return this[key]; },
+            setAttribute(key, value) { this[key] = value; },
             addEventListener(type, handler) { this[type] = handler; },
           });
         }
@@ -64,6 +66,8 @@ function startPrototype({ loading = false, touchOnly = false } = {}) {
       observe() {}
     },
     devicePixelRatio: 2,
+    ...(storage && { localStorage: storage }),
+    ...(audio && { AudioContext: audio }),
     matchMedia: (query) => ({ matches: query.includes('coarse') === touchOnly }),
     navigator: { getGamepads: () => pads },
     requestAnimationFrame: (callback) => { frame = callback; },
@@ -1092,5 +1096,93 @@ test('the strike buttons name the move a crouch or a jump gives them, and rest o
     assert.deepEqual(names(), ['Overhead', 'Overhead', air]);
     tick(60);
     assert.deepEqual(names(), plain);
+  }
+});
+
+// A stand-in for the browser's storage. Blocked storage throws on every call.
+function shelf(text = null, blocked = false) {
+  return {
+    text,
+    getItem() {
+      if (blocked) throw new Error('blocked');
+      return this.text;
+    },
+    setItem(_key, value) {
+      if (blocked) throw new Error('blocked');
+      this.text = value;
+    },
+  };
+}
+
+test('the fighter, level and arena come back on the next visit, but never the mode', () => {
+  const storage = shelf();
+  const first = startPrototype({ storage }).elements;
+  for (const [id, value] of [['#trainee', '1'], ['#difficulty', 'hard'], ['#arena', 'hq']]) {
+    first.get(id).value = value;
+    first.get(id).onchange({ target: { value } });
+  }
+  first.get('#mode').value = 'training';
+  first.get('#mode').onchange({ target: { value: 'training' } });
+  const { elements, press, tick, state } = startPrototype({ storage });
+  tick(5);
+  assert.equal(state().arena, 'hq');
+  assert.equal(state().you, 1);
+  assert.equal(elements.get('#mode').value, undefined);
+  press('Enter');
+  tick(90);
+  assert.equal(state().difficulty, 'hard');
+  assert.ok(!state().training && state().cpu);
+});
+
+test('blocked, broken or foreign storage changes nothing', () => {
+  for (const storage of [
+    shelf(null, true), shelf('{'), shelf('7'), shelf('null'), shelf('[]'),
+    shelf('{"fighter":2,"level":"toString","arena":"<b>","sound":"yes"}'),
+  ]) {
+    const { elements, press, tick, state } = startPrototype({ storage });
+    for (const id of ['#trainee', '#difficulty', '#arena']) assert.equal(elements.get(id).value, undefined);
+    assert.notEqual(elements.get('#sound').textContent, 'Sound on');
+    elements.get('#arena').value = 'dam';
+    elements.get('#arena').onchange();
+    press('Enter');
+    tick(90);
+    assert.equal(state().arena, 'dam');
+    assert.ok(state().run);
+  }
+});
+
+test('sound left on returns with the first Start, and says so if it cannot', async () => {
+  for (const works of [true, false]) {
+    const storage = shelf('{"sound":true}');
+    let opened = 0;
+    class Speaker {
+      constructor() {
+        opened++;
+        if (!works) throw new Error('no device');
+        Object.assign(this, { state: 'running', sampleRate: 24000, destination: {} });
+      }
+      resume() { return Promise.resolve(); }
+      close() { return Promise.resolve(); }
+      createBuffer(_channels, length) { return { getChannelData: () => new Float32Array(length) }; }
+      createBufferSource() { return { connect() {}, start() {}, stop() {} }; }
+    }
+    const { elements, press } = startPrototype({ storage, audio: Speaker });
+    const sound = elements.get('#sound');
+    assert.equal(sound.textContent, 'Sound on');
+    assert.equal(opened, 0, 'Nothing opens before a press');
+    press('Enter');
+    await new Promise(setImmediate);
+    assert.equal(opened, 1);
+    assert.equal(sound.textContent, works ? 'Sound on' : 'Sound off');
+    assert.equal(sound['aria-pressed'], String(works));
+    // A speaker that fails today does not erase the choice.
+    assert.equal(JSON.parse(storage.text).sound, true);
+    press('Enter');
+    assert.equal(opened, 1);
+    if (!works) continue;
+    await sound.onclick();
+    assert.equal(sound.textContent, 'Sound off');
+    assert.equal(JSON.parse(storage.text).sound, false);
+    assert.notEqual(startPrototype({ storage }).elements.get('#sound').textContent, 'Sound on');
   }
 });
