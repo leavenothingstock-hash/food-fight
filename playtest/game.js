@@ -474,15 +474,23 @@
     rivalLabel.hidden = feedback.hidden = mode !== 'training';
   }
   function chooseMode(next) {
-    if (next === 'ai' || next === 'arcade') remember({ mode: next });
+    const solo = next === 'ai' || next === 'arcade';
+    if (solo) remember({ mode: next });
+    // Before the first fight, stay on the title so there is time to pick a
+    // level and arena from the menus this brings up.
+    if (solo && !run) {
+      readMenus(next);
+      C.focus({ preventScroll: true });
+      return;
+    }
     showMode(next);
     start();
   }
   // Back can bring the last choices back into the menus, sometimes only once
   // the page has loaded. Play what they say.
-  function readMenus() {
+  function readMenus(next = modeSelect.value || 'ai') {
     if (run) return;
-    showMode(modeSelect.value || 'ai');
+    showMode(next);
     seat = mode === 'local' ? 0 : Number(trainee.value || 0);
     step = climbs[seat].rung;
     showRecord();
@@ -501,7 +509,7 @@
     }
     needsPaint = true;
   }
-  window.addEventListener('pageshow', readMenus);
+  window.addEventListener('pageshow', () => readMenus());
   modeSelect.onchange = (e) => chooseMode(e.target.value);
   trainButton.onclick = () => {
     modeSelect.value = 'training';

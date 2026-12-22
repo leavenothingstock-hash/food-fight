@@ -265,13 +265,14 @@ test('prototype supports two gamepads, analog movement, and a single jump per pr
 
 test('short controller taps between simulation steps work on either seat', () => {
   for (const mode of ['local', 'ai']) {
-    const { elements, pads, tick, state } = startPrototype();
+    const { elements, pads, tick, state, press } = startPrototype();
     const first = makePad(0);
     const second = makePad(1);
     pads.push(first, second);
     // Easy cannot react this soon. Normal sometimes opened with a shot here.
     elements.get('#difficulty').value = 'easy';
     elements.get('#mode').onchange({ target: { value: mode } });
+    if (mode === 'ai') press('Enter');
     tick(95);
     first.buttons[0].pressed = true;
     second.buttons[3].pressed = true;
@@ -1374,4 +1375,32 @@ test('a knockout win plays its finisher, a press skips it, and other endings go 
   assert.equal(final.finisher, undefined);
   clock.tick(62);
   assert.ok(over(clock));
+});
+
+test('choosing a computer mode on the title waits for Start, and two players begin at once', () => {
+  const { elements, tick, state, press } = startPrototype();
+  const choose = value => elements.get('#mode').onchange({ target: { value } });
+  const waiting = () => elements.get('#starting').hidden !== true && !state().run;
+  tick(3);
+  choose('ai');
+  tick(3);
+  assert.ok(waiting());
+  assert.equal(elements.get('.difficulty').hidden, false);
+  assert.equal(elements.get('.arena').hidden, false);
+  choose('arcade');
+  tick(3);
+  assert.ok(waiting());
+  assert.equal(elements.get('.difficulty').hidden, true);
+  choose('ai');
+  press('Enter');
+  tick(3);
+  assert.equal(state().run, true);
+  // Once a fight is on, a new mode still starts straight away.
+  choose('arcade');
+  tick(3);
+  assert.equal(state().run, true);
+  const two = startPrototype();
+  two.elements.get('#mode').onchange({ target: { value: 'local' } });
+  two.tick(3);
+  assert.equal(two.state().run, true);
 });
