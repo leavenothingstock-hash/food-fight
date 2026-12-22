@@ -3,6 +3,7 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
   const W = 960;
   const H = 540;
   const GROUND = 426;
+  const STEP = 1000 / 60;
   const palette = ['#d5ef82', '#ff9c6c'];
   const names = ['DOUBLE-O-DILL', 'HERR HABANERO'];
 
@@ -100,11 +101,119 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.restore();
   }
 
+  // Weight for a hit, kept entirely in the picture. The fight and its clock
+  // never wait for it, so an online match can show it and stay in step.
+  // Everything here counts in ticks of the time between two paints.
+  const CATCH_UP = 6;    // Ticks to slide from a held pose back to the live one.
+  const KO_HOLD = 14;    // Ticks the knockout blow hangs before the fall.
+  const HOLD = [2, 3, 5, 7]; // By power: guarded, jab, strike, heavy blow.
+  const SHAKE = [0, 1.5, 3.5, 7];
+  const shake = { size: 0, age: 16 };
+  let painted = -Infinity, lastRound = 0;
+  const marks = [0, 1].map(() => ({
+    hp: 100, trail: 100, wait: 0,             // The health bar and what it just lost.
+    age: Infinity, power: 0,                  // The last blow this fighter took.
+    held: Infinity, hold: 0, x: 0, y: 0, attack: '', t: 0, crouch: false,
+  }));
+  const held = [{}, {}];
+
+  function freeze(f, ticks) {
+    const { x, y, attack, t, crouch } = f;
+    Object.assign(marks[f.id], { held: 0, hold: ticks, x, y, attack, t, crouch });
+  }
+
+  // Compare health with the last picture, as the sounds do, so a screen that
+  // skips the exact tick of a blow still shows it. Return true while moving.
+  function react(state, now) {
+    const gap = now - painted;
+    // A new round, the title and a long silence start from a clean picture.
+    const fresh = !state.run || state.round !== lastRound || gap > 500;
+    const ticks = state.pause ? 0 : Math.min(3, gap / STEP);
+    painted = now;
+    lastRound = state.round;
+    shake.age += ticks;
+    let busy = shake.age < 16;
+    for (const f of state.fighters) {
+      const mark = marks[f.id], lost = mark.hp - f.hp;
+      mark.age += ticks;
+      mark.held += ticks;
+      mark.hp = f.hp;
+      if (fresh || lost < 0) {
+        mark.trail = f.hp;
+        mark.age = mark.held = Infinity;
+      } else if (lost) {
+        const rival = state.fighters[1 - f.id];
+        const power = f.block ? 0 : !f.hp || lost > 12 ? 3 : lost > 7 ? 2 : 1;
+        mark.power = power;
+        mark.age = 0;
+        mark.wait = 26;
+        freeze(f, HOLD[power]);
+        // A fighter who threw a shot is free to move before it lands.
+        if (rival.attack && rival.attack !== 'special') freeze(rival, HOLD[power]);
+        const size = f.hp ? SHAKE[power] : 11;
+        if (size > shake.size * (1 - shake.age / 16)) Object.assign(shake, { size, age: 0 });
+      } else if (mark.trail > f.hp) {
+        mark.wait -= ticks;
+        if (mark.wait <= 0) mark.trail = Math.max(f.hp, mark.trail - 1.4 * ticks);
+      }
+      busy ||= mark.trail > f.hp || mark.held < mark.hold + CATCH_UP;
+    }
+    return busy;
+  }
+
+  // Hold both fighters where the blow met, then let them catch up.
+  function posed(f) {
+    const mark = marks[f.id];
+    const rest = mark.held - mark.hold;
+    if (!(rest < CATCH_UP)) return f;
+    const pose = Object.assign(held[f.id], f);
+    if (rest < 0) {
+      const { x, y, attack, t, crouch } = mark;
+      Object.assign(pose, { x, y, attack, t, crouch, walking: false });
+      pose.x += rattle(f);
+    } else {
+      const left = (1 - rest / CATCH_UP) ** 2;
+      pose.x += (mark.x - f.x) * left;
+      pose.y += (mark.y - f.y) * left;
+    }
+    return pose;
+  }
+
+  function rattle(f) {
+    const { age, power } = marks[f.id];
+    return !reduced?.matches && age < KO_HOLD ? Math.sin(age * 2.6 + 1.2) * power * 1.7 * (1 - age / KO_HOLD) : 0;
+  }
+
+  function jolt(f) {
+    const { age, power } = marks[f.id];
+    return !reduced?.matches && age < 18 ? [.03, .13, .2, .29][power] * (1 - age / 18) ** 1.5 : 0;
+  }
+
+  function flash(f) {
+    const { age, power } = marks[f.id], length = HOLD[power] + 5;
+    return age < length ? [.2, .55, .7, .85][power] * (1 - age / length) ** 2 * (reduced?.matches ? .5 : 1) : 0;
+  }
+
+  // WebKit has no canvas filter. Keep one white copy of the stances instead.
+  let white;
+  function silhouette() {
+    if (!white && globalThis.document?.createElement) {
+      white = document.createElement('canvas');
+      white.width = fighters.naturalWidth;
+      white.height = fighters.naturalHeight;
+      const p = white.getContext('2d');
+      p.drawImage(fighters, 0, 0);
+      p.globalCompositeOperation = 'source-in';
+      p.fillStyle = '#fffbe4';
+      p.fillRect(0, 0, white.width, white.height);
+    }
+    return white;
+  }
+
   function drawAtlasFrame(c, image, f, row, column) {
     c.save();
     c.translate(f.x, f.y);
     c.scale(f.face, 1);
-    if (f.stun > 10) c.filter = 'brightness(1.22)';
     c.drawImage(image, column * FRAME_CELL, row * FRAME_CELL, FRAME_CELL, FRAME_CELL,
       -FRAME_CELL / 2 * FRAME_SCALE, -FRAME_BASELINE * FRAME_SCALE,
       FRAME_CELL * FRAME_SCALE, FRAME_CELL * FRAME_SCALE);
@@ -181,7 +290,6 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.save();
     c.translate(f.x, f.y);
     c.scale(f.face, 1);
-    if (f.stun > 10) c.filter = 'brightness(1.22)';
     bentLeg(c, pepper, x + 9, y, 30 + reach * 24, -34 + reach * 21, 30 + reach * 74, -reach * .37);
     bentLeg(c, pepper, x - 8, y, -25, -13, -51, .13);
 
@@ -641,18 +749,21 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     const striking = attack && !attackArt.naturalWidth && sinceImpact >= -2 && sinceImpact <= 8;
     const pose = poses[striking ? 1 : f.block || f.attack || airborne > 24 ? 2 : 0];
     const { top, height, baseline, scale } = rows[f.id];
-    const recoil = f.stun ? -Math.min(f.stun * .004, .065) : 0;
+    const recoil = f.stun ? -Math.max(Math.min(f.stun * .004, .065), jolt(f)) : 0;
     const lunge = striking ? (f.attack === 'heavy' ? 8 : 4) : 0;
     c.save();
     c.translate(f.x, f.y);
     c.scale(f.face, 1);
     const lean = f.stun ? 0 : f.vx * f.face * .012;
     c.rotate(recoil + lean + (striking ? .035 : 0));
-    if (f.stun > 10) c.filter = 'brightness(1.22)';
     const stretch = 1 + Math.sin(t * 4 + f.id) * .009;
-    c.drawImage(fighters, pose.left, top, pose.width, height,
-      -pose.anchor * scale + lunge, -baseline * scale * stretch,
-      pose.width * scale, height * scale * stretch);
+    const left = -pose.anchor * scale + lunge, up = -baseline * scale * stretch;
+    c.drawImage(fighters, pose.left, top, pose.width, height, left, up, pose.width * scale, height * scale * stretch);
+    const glare = flash(f), ghost = glare > 0 && silhouette();
+    if (ghost) {
+      c.globalAlpha = glare;
+      c.drawImage(ghost, pose.left, top, pose.width, height, left, up, pose.width * scale, height * scale * stretch);
+    }
     c.restore();
   }
 
@@ -689,6 +800,16 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
       c.stroke();
     }
     c.restore();
+  }
+
+  // Shake the arena and leave the bars alone. Moving in a touch as it shakes
+  // keeps the edge of the backdrop out of view.
+  function jostle(c) {
+    const size = reduced?.matches ? 0 : shake.size * Math.max(0, 1 - shake.age / 16) ** 1.5;
+    if (size < .2) return;
+    const zoom = 1 + size * .0035;
+    c.translate(W / 2 * (1 - zoom) + Math.sin(shake.age * 2.1 + 1) * size, H / 2 * (1 - zoom) + Math.cos(shake.age * 2.7) * size * .6);
+    c.scale(zoom, zoom);
   }
 
   function barPath(c) {
@@ -771,6 +892,11 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
       c.fill();
       c.save();
       c.clip();
+      // Health that just went stays pale for a moment, then drains away.
+      if (marks[i].trail > f.hp) {
+        c.fillStyle = '#fff0b8';
+        c.fillRect(386 * f.hp / 100, 0, 386 * (marks[i].trail - f.hp) / 100, 20);
+      }
       const fill = c.createLinearGradient(0, 0, 0, 20);
       fill.addColorStop(0, palette[i]);
       fill.addColorStop(1, i ? '#cf4928' : '#728b37');
@@ -867,12 +993,19 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
 
   // Pass width, the canvas width on screen, to keep labels readable on a
   // phone. Pass bell, the ticks since a round was decided, to play a fall.
+  // Returns true while a hit is still settling and wants another paint.
   return function paint(c, state) {
-    const time = performance.now() / 1000;
+    const now = performance.now(), time = now / 1000;
     const zoom = state.width ? Math.max(1, Math.min(1.7, 620 / state.width)) : 1;
     const { bell } = state;
     const over = bell !== undefined;
-    const players = over ? state.fighters.map(f => settle(f, reduced?.matches ? FALL : bell)) : state.fighters;
+    const busy = react(state, now);
+    // Let a knockout blow hang for a moment before the fall.
+    const hang = !reduced?.matches && state.fighters.some(f => !f.hp) ? KO_HOLD : 0;
+    const ticks = over && reduced?.matches ? FALL : bell - hang;
+    const players = state.fighters.map(f => !over ? posed(f) : ticks < 0 ? { ...f, x: f.x + rattle(f) } : settle(f, ticks));
+    c.save();
+    jostle(c);
     stage(c, time, state.arena);
     // Keep a diving or dashing fighter's hand visible at close quarters.
     const [a, b] = players;
@@ -883,10 +1016,12 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     fighter(c, above ? a : b, time, state.pause);
     projectiles(c, over ? state.projectiles.map(q => ({ ...q, x: q.x + q.vx * bell })) : state.projectiles);
     particles(c, state.particles);
-    hud(c, { ...state, fighters: players }, zoom);
+    c.restore();
+    hud(c, over && ticks >= 0 ? { ...state, fighters: players } : state, zoom);
     if (state.pause) banner(c, 'PAUSED');
-    else if (state.run && (state.ended || state.noticeTicks)) {
+    else if (state.run && (state.ended || state.noticeTicks) && !(ticks < 0)) {
       banner(c, state.notice, over ? state.fighters.some(f => !f.hp) ? 'K.O.' : 'TIME!' : '', zoom);
     }
+    return busy;
   };
 }

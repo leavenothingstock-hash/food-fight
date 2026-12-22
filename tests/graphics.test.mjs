@@ -7,7 +7,7 @@ const source = ['combat', 'graphics'].map(name =>
   readFileSync(new URL('../playtest/' + name + '.js', import.meta.url), 'utf8')).join('\n');
 
 // Trace captions and sprite choices without a DOM or an audio device.
-function cabinet(withAttacks = true, reduced = false) {
+function cabinet(withAttacks = true, reduced = false, clock = { now: 500 }) {
   const images = [];
   class Image {
     constructor() { images.push(this); }
@@ -15,9 +15,9 @@ function cabinet(withAttacks = true, reduced = false) {
   }
   const { paint, createTraining, createFight, stepFight, impact } = runInNewContext(
     source + '\n({ paint:createFightRenderer({}), createTraining, createFight, stepFight, impact:FIGHT_ATTACK_IMPACT })',
-    { Image, matchMedia: () => ({ matches: reduced }), performance: { now: () => 500 } });
+    { Image, matchMedia: () => ({ matches: reduced }), performance: { now: () => clock.now } });
   function draw(frame) {
-    const labels = [], art = [], motes = [], turns = [], sizes = [];
+    const labels = [], art = [], motes = [], turns = [], sizes = [], places = [], bars = [];
     let depth = 0;
     const ctx = new Proxy({
       save: () => depth++,
@@ -32,6 +32,8 @@ function cabinet(withAttacks = true, reduced = false) {
         turns.push(angle);
       },
       drawImage: image => art.push(image.src),
+      translate: (x, y) => places.push([x, y]),
+      fillRect: (x, y, w) => bars.push([ctx.fillStyle, x, w]),
       ellipse: (...args) => {
         assert.ok(args.every(n => typeof n !== 'number' || Number.isFinite(n)));
         motes.push(args);
@@ -43,10 +45,10 @@ function cabinet(withAttacks = true, reduced = false) {
       }),
     });
     const before = JSON.stringify(frame);
-    paint(ctx, { ...frame, run: true, particles: [] });
+    const busy = paint(ctx, { ...frame, run: true, particles: [] });
     assert.equal(depth, 0);
     assert.equal(JSON.stringify(frame), before);
-    return { labels, art, motes, turns, sizes };
+    return { labels, art, motes, turns, sizes, places, bars, busy };
   }
   return { draw, images, createTraining, createFight, stepFight, impact };
 }
@@ -155,8 +157,15 @@ test('a knockout lays down every fighter at zero health and says so above the re
     const frame = createFight();
     frame.fighters.forEach((f, i) => Object.assign(f, { hp: health[i], x: i ? 520 : 430, y: 400, attack: 'heavy', t: 17 }));
     Object.assign(frame, { delay: 150, noticeTicks: 140, notice: 'DRAW!' });
-    const poses = [0, 12, 25, 139].map(bell => {
-      const { labels, turns } = draw({ ...frame, bell });
+    // The blow hangs for 14 ticks before anybody falls or a result appears.
+    const hang = health.includes(0) ? 14 : 0;
+    if (hang) {
+      const { labels, turns } = draw({ ...frame, bell: 13 });
+      assert.ok(!fallen(labels) && !labels.includes('DRAW!'));
+      assert.ok(turns.every(angle => angle > -.5));
+    }
+    const poses = [0, 12, 25, 139].map(ticks => {
+      const { labels, turns } = draw({ ...frame, bell: hang + ticks });
       assert.equal(fallen(labels), health.includes(0));
       assert.equal(labels.includes('TIME!'), !health.includes(0));
       assert.ok(labels.includes('DRAW!'));
@@ -192,4 +201,85 @@ test('labels grow on a small screen without covering each other, and stay the sa
   assert.ok(guard.includes('BLOCK') && !guard.includes('DOUBLE-O-DILL') && guard.includes('HERR HABANERO'));
   const drill = draw({ ...createTraining(1), width: 304 }).labels;
   for (const label of ['DUMMY', 'YOU', 'DOUBLE-O-DILL', 'HERR HABANERO']) assert.ok(drill.includes(label));
+});
+
+// Both fighters stand on the floor, so their drawing origin is easy to find.
+const standing = (view, x) => view.places.some(([px, y]) => y === 426 && Math.abs(px - x) < .01);
+
+test('a heavy blow holds in the picture while the fight runs on, then catches up', () => {
+  const clock = { now: 500 };
+  const { draw, createFight, stepFight, impact } = cabinet(true, true, clock);
+  const frame = { ...createFight(), delay: 0, noticeTicks: 0 };
+  frame.fighters[0].x = 430;
+  frame.fighters[1].x = 530;
+  const step = (input = 0) => {
+    stepFight(frame, input, 0);
+    clock.now += 1000 / 60;
+    return draw(frame);
+  };
+  const rival = frame.fighters[1];
+  draw(frame);
+  step(16);
+  for (let t = 1; t < impact.heavy - 1; t++) assert.ok(!step().busy);
+  const blow = step();
+  assert.equal(rival.hp, 87);
+  assert.ok(blow.busy);
+  const at = rival.x;
+  for (let t = 1; t < 7; t++) {
+    const { places } = step();
+    assert.ok(places.some(([x]) => Math.abs(x - at) < .01), 'held on tick ' + t);
+    assert.ok(rival.x > at + 6, 'the fight itself never waits');
+  }
+  for (let t = 0; t < 7; t++) step();
+  assert.ok(standing(step(), rival.x));
+  for (let t = 0; t < 40; t++) step();
+  assert.ok(!draw(frame).busy);
+});
+
+test('lost health stays pale, drains after a beat and never survives into a new round', () => {
+  const clock = { now: 500 };
+  const { draw, createFight } = cabinet(true, false, clock);
+  const frame = { ...createFight(), delay: 0, noticeTicks: 0 };
+  const trail = ticks => {
+    let view;
+    for (let t = 0; t < ticks; t++) {
+      clock.now += 1000 / 60;
+      view = draw(frame);
+    }
+    return view.bars.filter(([color]) => color === '#fff0b8').map(([, , width]) => Math.round(width / 3.86));
+  };
+  assert.deepEqual(trail(1), []);
+  frame.fighters[1].hp = 80;
+  assert.deepEqual(trail(20), [20]);
+  const [draining] = trail(14);
+  assert.ok(draining > 0 && draining < 20);
+  assert.deepEqual(trail(20), []);
+  frame.fighters[0].hp = 0;
+  assert.deepEqual(trail(2), [100]);
+  frame.round++;
+  frame.fighters.forEach(f => { f.hp = 100; });
+  assert.deepEqual(trail(1), []);
+  // A player who joins or returns late sees no old blow land again.
+  frame.fighters[0].hp = 40;
+  clock.now += 2000;
+  assert.deepEqual(trail(1), []);
+});
+
+test('only a hit shakes the arena, and never with reduced motion', () => {
+  for (const reduced of [false, true]) {
+    const clock = { now: 500 };
+    const { draw, createFight } = cabinet(true, reduced, clock);
+    const frame = { ...createFight(), delay: 0, noticeTicks: 0 };
+    const still = draw(frame).places.length;
+    frame.fighters[1].hp = 87;
+    clock.now += 17;
+    assert.equal(draw(frame).places.length > still, !reduced);
+    clock.now += 400;
+    draw(frame);
+    for (let t = 0; t < 20; t++) {
+      clock.now += 17;
+      draw(frame);
+    }
+    assert.equal(draw(frame).places.length, still);
+  }
 });
