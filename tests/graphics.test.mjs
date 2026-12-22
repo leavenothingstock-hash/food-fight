@@ -350,3 +350,32 @@ test('the camera comes in close on a phone, keeps both fighters in view and rest
   const opening = cabinet().draw({ ...createFight(), width: 374 });
   assert.ok(!opening.busy && opening.view.zoom > 1);
 });
+
+test('each finisher stays on the stage from either wall, names itself and rests with reduced motion', () => {
+  for (const loser of [0, 1]) for (const [x, rival] of [[48, 123], [123, 48], [430, 530], [837, 912], [912, 837], [150, 850]]) {
+    const clock = { now: 500 };
+    const { draw, createFight } = cabinet(true, false, clock);
+    const frame = { ...createFight(), ended: true, delay: 150, noticeTicks: 140, notice: 'RESULT!', width: 374 };
+    Object.assign(frame.fighters[loser], { x, hp: 0, face: x < rival ? 1 : -1 });
+    Object.assign(frame.fighters[1 - loser], { x: rival, hp: 30, face: x < rival ? -1 : 1 });
+    const title = loser ? 'YOU’VE BEEN PICKLED!' : 'SALSA SUPREME!';
+    for (let finisher = 0; finisher <= 160; finisher += 2) {
+      clock.now += 1000 / 30;
+      const { labels, places } = draw({ ...frame, bell: 46 + finisher, finisher });
+      assert.ok(labels.includes('RESULT!'));
+      assert.equal(labels.includes(title), finisher > (loser ? 98 : 118));
+      // Nobody stands closer than the jar is wide once it has landed.
+      if (finisher < 30 || finisher > 98) continue;
+      const at = places.find(([, y]) => y === 428)?.[0], stand = places.find(([, y]) => y > 411 && y <= 426)?.[0];
+      assert.ok(at >= 145 && at <= 815, 'gag at ' + at);
+      assert.ok(Math.abs(stand - at) >= 200 && stand >= 48 && stand <= 912, 'winner at ' + stand);
+    }
+    const still = cabinet(true, true).draw({ ...frame, bell: 46, finisher: 0 });
+    assert.ok(still.labels.includes(title));
+  }
+  // The online rooms never ask for one and keep the bars on screen.
+  const { draw, createFight } = cabinet();
+  const frame = { ...createFight(), ended: true, noticeTicks: 100, notice: 'RESULT!' };
+  frame.fighters[1].hp = 0;
+  assert.ok(draw({ ...frame, bell: 90 }).labels.includes('K.O.'));
+});

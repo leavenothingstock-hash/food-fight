@@ -6,6 +6,8 @@ Open the **index.html at the repository root** to play Double-O-Dill against Her
 
 Start fight opens **Arcade**, a ladder of five fights across the three arenas. Each fight is harder than the last. After a loss, choose Continue to repeat the same fight. The clock adds up fighting time only. Each fighter keeps a separate place, best time and longest win streak in the browser. Nothing is sent anywhere.
 
+Win a match by knockout and your fighter finishes it. Dillin seals Habanero in a pickle jar. Habanero spins Dillin through the salsa blender. It takes about two and a half seconds, and a press skips it. Visitors who ask for less motion see only the last picture. Draws and wins on the clock have no finisher.
+
 Choose **vs Computer** in the Mode menu for one match at the level you pick, or **2 Players** to play together on one device. Pick your fighter in the You menu. You always use the first keyboard layout, touch or a controller. The first fighter to win two rounds takes the match. Each round lasts up to 99 seconds. The computer starts at **Normal**. Choose **Easy** for more reaction time, or **Hard** for tighter defense. You can change difficulty during play without restarting. After a match, choose Rematch or take the suggested next level.
 
 Choose **Pickle Facility**, **Habanero HQ** or **Dam Good Pickle** in the arena menu next to Start. Preview a stage on the title screen, or change it during a match or drill without resetting the action. The floor and combat rules are the same in all three. Habanero HQ and Dam Good Pickle use original backgrounds generated with OpenAI ImageGen using the cabinet’s existing arena as a layout reference. The canvas adds embers and snowfall, which respect reduced motion.

@@ -63,7 +63,19 @@
   const STEP = 1000 / 60, HEAD_START = STEP / 4;
   let acc = HEAD_START;
   // Leave the final blow on screen for a second before offering a rematch.
-  const REST = 60;
+  // A match won by knockout plays a finisher first, which starts as the loser
+  // comes to rest. A press skips it once it has had time to be seen. Somebody
+  // still tapping Punch from the fight has to keep at it for longer.
+  const REST = 60, SCENE = 46, SCENE_END = 200, SKIP = 84, TAPPING = 130;
+  // Sounds by tick from the start of each finisher: the blender, then the jar.
+  const SCENE_CUES = [
+    { 4: 'jump', 38: 'crush', 42: 'roar', 60: 'jet', 78: 'roar', 92: 'eruption', 118: 'crush', 122: 'full' },
+    { 34: 'crush', 42: 'jet', 62: 'jet', 96: 'guard', 100: 'full' },
+  ];
+  let scene = 0; // The loser's seat plus one, or 0 without a finisher.
+  let quiet = 0;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const resting = () => rest < (scene && !still.matches ? SCENE_END : REST);
   const levels = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
   const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -187,7 +199,7 @@
   // The styles use this to clear the menus away during a fight on a phone.
   function showState() {
     cabinet.dataset.mode = mode;
-    cabinet.dataset.state = pause ? 'paused' : rest < REST ? 'fighting' : 'over';
+    cabinet.dataset.state = pause ? 'paused' : !fight.ended || resting() ? 'fighting' : 'over';
   }
   // Two people need two sets of controls. A phone alone only has one.
   function noteRival(show) {
@@ -208,7 +220,7 @@
       fight = createFight(mode === 'arcade' ? LADDER[step].level : difficulty.value, Math.floor(Math.random() * 0x100000000));
     }
     acc = HEAD_START;
-    rest = 0;
+    rest = scene = 0;
     openSound();
     audio.start();
     particles.length = 0;
@@ -263,7 +275,15 @@
     if (!run || pause) return;
     if (fight.ended) {
       moveParticles();
-      if (++rest === REST) offerRematch();
+      const pressed = input.pressed();
+      rest++;
+      if (scene && !still.matches) {
+        const cue = SCENE_CUES[scene - 1][rest - SCENE];
+        if (cue) audio.cue(cue);
+        if (pressed && (quiet > 20 || rest > TAPPING)) endScene();
+        quiet = pressed ? 0 : quiet + 1;
+      }
+      if (!resting()) offerRematch();
       return;
     }
     if (fight.delay) {
@@ -297,11 +317,19 @@
         pauseButton.disabled = true;
         const won = fight.fighters[seat].score === 2;
         if (mode === 'arcade') climb(won);
+        const loser = fight.fighters.findIndex(f => !f.hp);
+        scene = loser + 1;
+        quiet = 0;
+        input.pressed();
         startButton.textContent = again(won);
         S.textContent = cleared || ((a.score === 2 ? 'Dillin wins!' : 'Habanero wins!') + ' · ' + score());
       }
     }
     moveParticles();
+  }
+  function endScene() {
+    // One tick short of the end, so the next one brings the buttons back.
+    if (fight.ended && scene && rest > SKIP) rest = Math.max(rest, SCENE_END - 1);
   }
   const again = won => mode !== 'arcade' ? 'Rematch' : cleared ? 'Climb again' : won ? 'Next fight' : 'Continue';
   // Bring the overlay back with a rematch and one step up or down from here.
@@ -358,6 +386,7 @@
       // Fetch the next backdrop while the last round plays.
       soon: mode === 'arcade' && (fight.round > 1 || fight.ended) ? LADDER[step + 1]?.arena : undefined,
       you: alone() ? seat : undefined,
+      finisher: fight.ended && scene ? rest - SCENE : undefined,
       bell: fight.ended ? rest : fight.roundComplete ? 140 - fight.noticeTicks : undefined,
     });
   }
@@ -376,7 +405,7 @@
     }
     // Keep polling for controller input even on a frozen frame. Only redraw
     // combat on simulation steps, and animate the title at about 20 fps.
-    if (run && !pause && (!fight.ended || rest < REST)) acc += elapsed(t - last || STEP);
+    if (run && !pause && (!fight.ended || resting())) acc += elapsed(t - last || STEP);
     else acc = HEAD_START;
     last = t;
     let n = 0;
@@ -433,6 +462,7 @@
       audio.wake();
     });
   }
+  C.addEventListener('pointerdown', endScene);
   startButton.onclick = start;
   // Pause takes the place of Start. Ignore the second half of a double click.
   pauseButton.onclick = (event) => { if (!(event?.detail > 1)) togglePause(); };

@@ -10,7 +10,7 @@ function makePad(index) {
   };
 }
 
-function startPrototype({ loading = false, touchOnly = false, storage, audio } = {}) {
+function startPrototype({ loading = false, touchOnly = false, reduced = false, storage, audio } = {}) {
   const elements = new Map();
   const keys = {};
   const documentEvents = {};
@@ -68,7 +68,7 @@ function startPrototype({ loading = false, touchOnly = false, storage, audio } =
     devicePixelRatio: 2,
     ...(storage && { localStorage: storage }),
     ...(audio && { AudioContext: audio }),
-    matchMedia: (query) => ({ matches: query.includes('coarse') === touchOnly }),
+    matchMedia: (query) => ({ matches: query.includes('reduced') ? reduced : query.includes('coarse') === touchOnly }),
     navigator: { getGamepads: () => pads },
     requestAnimationFrame: (callback) => { frame = callback; },
     createFightRenderer(events) {
@@ -396,9 +396,9 @@ test('the last hit locks the round score and Enter starts a fresh match after tw
     if (i === 0) tick(250);
   }
   assert.equal(state().ended, true);
-  // The loser falls for one more second. Then the picture holds still.
-  const fall = tick(120, 120);
-  assert.ok(fall >= 58 && fall <= 60);
+  // The loser falls and the finisher plays. Then the picture holds still.
+  const show = tick(480, 120);
+  assert.ok(show >= 197 && show <= 200);
   assert.equal(tick(120, 120), 0);
   assert.equal(elements.get('#start').textContent, 'Rematch');
   assert.match(elements.get('#status').textContent, /Dillin wins!/);
@@ -779,7 +779,7 @@ test('a finished match plays out, then offers a rematch and one fitting next ste
     press('Enter');
     assert.equal(cabinet.dataset.state, 'fighting');
     finishMatch(game, winner);
-    // The deck keeps its place and nothing covers the fall for a second.
+    // The deck keeps its place and nothing covers the fall or the finisher.
     assert.equal(elements.get('#start').textContent, 'Rematch');
     assert.equal(cabinet.dataset.state, 'fighting');
     assert.equal(overlay.hidden, true);
@@ -787,7 +787,10 @@ test('a finished match plays out, then offers a rematch and one fitting next ste
     tick(30);
     assert.equal(state().bell, bell + 30);
     assert.equal(overlay.hidden, true);
-    tick(40);
+    tick(150);
+    assert.equal(overlay.hidden, true);
+    assert.equal(cabinet.dataset.state, 'fighting');
+    tick(30);
     assert.equal(overlay.hidden, false);
     assert.equal(cabinet.dataset.state, 'over');
     assert.equal(elements.get('#play').textContent, 'Rematch');
@@ -815,7 +818,7 @@ test('the rematch button takes focus only from keyboard players, and two players
     if (keyboard) press('KeyF');
     else keys.pointerdown({});
     finishMatch(game, 0);
-    tick(70);
+    tick(210);
     assert.equal(elements.get('#play').focused, Number(keyboard));
     for (const id of ['#next', '#friend', '#train']) assert.equal(elements.get(id).hidden, true);
   }
@@ -1218,7 +1221,7 @@ test('the ladder climbs five fights, continues after a loss, and keeps the recor
     if (step === 2 && !lost) {
       lost = true;
       finishMatch(game, 1);
-      tick(70);
+      tick(210);
       assert.equal(text('#play'), 'Continue');
       assert.equal(elements.get('#train').hidden, false);
       step--;
@@ -1227,7 +1230,7 @@ test('the ladder climbs five fights, continues after a loss, and keeps the recor
       // The arena stays up until the next fight begins.
       assert.equal(state().arena, LADDER[step][1]);
       assert.equal(state().soon, LADDER[step + 1]?.[1]);
-      tick(70);
+      tick(210);
       assert.equal(text('#play'), step < 4 ? 'Next fight' : 'Climb again');
       assert.equal(elements.get('#train').hidden, true);
     }
@@ -1293,4 +1296,82 @@ test('the ladder still climbs with storage blocked or full of nonsense', () => {
     game.tick(1);
     assert.equal(game.state().difficulty, 'steady');
   }
+});
+
+test('a knockout win plays its finisher, a press skips it, and other endings go without', () => {
+  const over = game => game.elements.get('#starting').hidden === false;
+  const finger = { pointerId: 9, button: 0, preventDefault() {} };
+  for (const seat of [0, 1]) {
+    const game = startPrototype();
+    game.press('Enter');
+    finishMatch(game, seat);
+    game.tick(50);
+    const { finisher } = game.state();
+    assert.ok(finisher > 0 && finisher < 10);
+    // Too early to have seen anything, so a stray tap changes nothing.
+    game.press('KeyF');
+    game.tick(10);
+    assert.ok(!over(game));
+    game.tick(35);
+    game.buttons[3].pointerdown(finger);
+    game.buttons[3].pointerup(finger);
+    game.tick(2);
+    assert.ok(over(game));
+    assert.ok(game.state().finisher >= 150);
+  }
+  // Someone still hammering Punch from the fight sees most of it.
+  const masher = startPrototype();
+  masher.press('Enter');
+  finishMatch(masher, 0);
+  for (let t = 0; t < 120; t += 8) {
+    masher.press('KeyF');
+    masher.tick(8);
+  }
+  assert.ok(!over(masher));
+  masher.tick(12);
+  masher.press('KeyF');
+  masher.tick(2);
+  assert.ok(over(masher));
+  // A tap on the arena works too, and a controller.
+  for (const pad of [false, true]) {
+    const game = startPrototype();
+    const controller = makePad(0);
+    if (pad) game.pads.push(controller);
+    game.press('Enter');
+    finishMatch(game, 0);
+    game.tick(100);
+    if (pad) controller.buttons[2].pressed = true;
+    else game.elements.get('#g').pointerdown();
+    game.tick(3);
+    assert.ok(over(game));
+  }
+  // Enter goes straight into the next match.
+  const quick = startPrototype();
+  quick.press('Enter');
+  finishMatch(quick, 0);
+  quick.tick(60);
+  quick.press('Enter');
+  quick.tick(1);
+  assert.equal(quick.state().ended, false);
+  assert.equal(quick.state().finisher, undefined);
+  // Less motion shows the last picture and keeps today's one second wait.
+  const still = startPrototype({ reduced: true });
+  still.press('Enter');
+  finishMatch(still, 0);
+  still.tick(62);
+  assert.ok(over(still));
+  // A win on the clock has nobody on the floor to put in a jar.
+  const clock = startPrototype();
+  clock.elements.get('#mode').onchange({ target: { value: 'local' } });
+  clock.tick(90);
+  clock.state().fighters[0].score = 1;
+  clock.state().fighters[1].hp = 40;
+  clock.tick(98 * 60 + 40);
+  assert.equal(clock.state().ended, false);
+  clock.tick(30);
+  const final = clock.state();
+  assert.equal(final.ended, true, 'The clock ran out');
+  assert.equal(final.finisher, undefined);
+  clock.tick(62);
+  assert.ok(over(clock));
 });

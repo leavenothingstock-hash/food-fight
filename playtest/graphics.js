@@ -725,6 +725,329 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.restore();
   }
 
+  // Blake's two finishers, drawn over the painted fighters. A won match plays
+  // one after the fall: Dillin seals Habanero in a pickle jar, or Habanero
+  // spins Dillin through a salsa blender and out onto a tortilla chip.
+  // Every pose comes from the tick, so any moment can be drawn on its own.
+  const FINALE = 150;
+  const part = (t, from, to) => Math.max(0, Math.min(1, (t - from) / (to - from)));
+  const ease = v => v * v * (3 - 2 * v);
+  const mix = (a, b, k) => a + (b - a) * k;
+  const THUDS = [[34, 9], [96, 6]], SPINS = [[38, 5], [92, 9], [118, 7]];
+
+  // Where the gag plays, clear of the walls, and where the winner makes room.
+  function marksFor(fighters) {
+    const loser = fighters[fighters[0].hp ? 1 : 0], winner = fighters[1 - loser.id];
+    const heel = poses[0].anchor * rows[loser.id].scale - 30;
+    const boots = Math.max(208, Math.min(W - 208, loser.x - loser.face * (heel + 24)));
+    const from = boots - loser.face * 101;
+    const at = Math.max(150, Math.min(W - 150, from));
+    const side = winner.x < loser.x ? -1 : 1;
+    const stand = side < 0 ? Math.min(winner.x, at - 205) : Math.max(winner.x, at + 205);
+    return { loser, winner, from, at, side, stand };
+  }
+
+  // One painted fighter turning about his middle, 95 above his soles.
+  function doll(c, id, pose, face, x, y, turn, size = 1, wide = 1) {
+    const { left, width, anchor } = poses[pose];
+    const { top, height, baseline, scale } = rows[id];
+    const k = scale * size;
+    c.save();
+    c.translate(x, y);
+    c.scale(face * wide, 1);
+    c.rotate(turn);
+    c.drawImage(fighters, left, top, width, height, -anchor * k, 95 * size - baseline * k, width * k, height * k);
+    c.restore();
+  }
+
+  function dizzy(c, x, y, t) {
+    for (let i = 0; i < 4; i++) {
+      const a = t * .11 + i * Math.PI / 2;
+      c.save();
+      c.translate(x + Math.cos(a) * 46, y + Math.sin(a) * 11);
+      c.scale(1 + Math.sin(a) * .25, 1 + Math.sin(a) * .25);
+      c.beginPath();
+      for (let j = 0; j < 10; j++) {
+        const r = j % 2 ? 4 : 9, b = j * Math.PI / 5 - Math.PI / 2;
+        c.lineTo(Math.cos(b) * r, Math.sin(b) * r);
+      }
+      c.closePath();
+      c.fillStyle = '#ffe066';
+      c.fill();
+      c.lineWidth = 2;
+      c.strokeStyle = '#1a1208';
+      c.stroke();
+      c.restore();
+    }
+  }
+
+  function puff(c, x, age) {
+    if (age < 0 || age > 18) return;
+    c.save();
+    c.globalAlpha = .5 * (1 - age / 18);
+    for (const side of [-1, 1]) for (let i = 0; i < 4; i++) {
+      oval(c, x + side * (90 + age * (2 + i * 1.6)), GROUND - 4 - i * 5 - age * .8, 9 + age * .6, 7 + age * .4, '#cfd8c8');
+    }
+    c.restore();
+  }
+
+  // A filled shape waving along its top, for the brine and the salsa.
+  function liquid(c, half, floor, top, t, color, chop) {
+    c.beginPath();
+    c.moveTo(-half, floor);
+    for (let x = -half; x <= half; x += 8) c.lineTo(x, top + Math.sin(t * .2 + x * .07) * chop);
+    c.lineTo(half, floor);
+    c.closePath();
+    c.fillStyle = color;
+    c.fill();
+  }
+
+  function pickled(c, { loser, from, at }, t) {
+    const up = ease(part(t, 0, 14));
+    const fill = ease(part(t, 40, 82));
+    const drop = -560 * (1 - part(t, 14, 34) ** 2);
+    const lid = -330 * (1 - part(t, 78, 96) ** 2);
+    const bob = fill * (12 + Math.sin(t * .13) * 5);
+    const x = mix(from, at, up), y = mix(375, GROUND - 95, up) - Math.sin(up * Math.PI) * 34 - bob;
+    oval(c, at, GROUND + 5, mix(60, 122, part(t, 14, 34)), 11, '#05090bb0');
+    c.save();
+    c.translate(at, GROUND + 2);
+    // The far side of the glass, then the prisoner, then the brine over him.
+    const glass = () => {
+      c.beginPath();
+      c.roundRect(-108, drop - 214, 216, 214, [44, 44, 22, 22]);
+    };
+    glass();
+    c.fillStyle = '#d9f6ff26';
+    c.fill();
+    c.save();
+    if (!drop) c.clip();
+    c.translate(-at, -GROUND - 2);
+    doll(c, loser.id, 2, loser.face, x, y, mix(-1.67, 0, up) + up * Math.sin(t * .17) * .1);
+    c.translate(at, GROUND + 2);
+    if (fill) {
+      const top = -fill * 188;
+      const brine = c.createLinearGradient(0, top, 0, 0);
+      brine.addColorStop(0, '#d8f07a58');
+      brine.addColorStop(1, '#6fa02c88');
+      liquid(c, 112, 0, top, t, brine, 4);
+      for (let i = 0; i < 12; i++) {
+        const rise = (i * 47 + t * (1 + i % 3 * .5)) % 186;
+        if (rise > -top - 8) continue;
+        const px = Math.sin(i * 2.4 + t * .03) * 92;
+        if (i % 3) oval(c, px, -rise, 2 + i % 3, 2 + i % 3, '#f3ffd0b0');
+        else oval(c, px, -rise, 8, 2.5, '#3f6d1d', i + t * .02);
+      }
+    }
+    c.restore();
+    glass();
+    c.lineWidth = 6;
+    c.strokeStyle = '#10201cd0';
+    c.stroke();
+    c.lineWidth = 3;
+    c.strokeStyle = '#e8fbffd0';
+    c.stroke();
+    c.fillStyle = '#ffffff70';
+    c.beginPath();
+    c.roundRect(-92, drop - 176, 11, 128, 6);
+    c.roundRect(-74, drop - 176, 4, 82, 3);
+    c.fill();
+    if (t > 34) {
+      const y = -214 + lid;
+      const tin = c.createLinearGradient(-96, 0, 96, 0);
+      tin.addColorStop(0, '#8d6a14');
+      tin.addColorStop(.3, '#ffe487');
+      tin.addColorStop(.62, '#d3a52b');
+      tin.addColorStop(1, '#80600f');
+      c.fillStyle = tin;
+      c.strokeStyle = '#17130a';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.roundRect(-96, y - 24, 192, 32, 8);
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#17130a40';
+      for (let i = 1; i < 16; i++) c.fillRect(-96 + i * 12, y - 14, 3, 20);
+    }
+    const label = part(t, 98, 106);
+    if (label) {
+      c.translate(0, -84);
+      c.rotate(-.05);
+      const pop = label * (1.3 - .3 * label);
+      c.scale(pop, pop);
+      c.fillStyle = '#f7f1da';
+      c.strokeStyle = '#17130a';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.roundRect(-78, -30, 156, 60, 6);
+      c.fill();
+      c.stroke();
+      text(c, 'PICKLED', 0, 6, 33, '#2f6b12', 'center', 'Impact, Arial Black, sans-serif');
+      text(c, 'BEST BEFORE: NEVER', 0, 22, 12, '#5a4a20');
+    }
+    c.restore();
+    puff(c, at, t - 34);
+    if (t < 36) dizzy(c, x, y - 112, t);
+  }
+
+  function blended(c, { loser, from, at, side }, t) {
+    const away = -side; // The blender comes and goes on the far side.
+    const slide = away * 640 * (1 - ease(part(t, 2, 20)) + ease(part(t, 100, 118)));
+    const out = part(t, 92, 118), chip = part(t, 104, 112), landed = t >= 118;
+    const spinning = t >= 40 && t < 92;
+    const fill = .84 * ease(part(t, 40, 76)) * (1 - .8 * part(t, 92, 98));
+    oval(c, at, GROUND + 5, 104, 10, '#05090bb0');
+    if (chip) {
+      c.save();
+      c.translate(at, GROUND + 6);
+      c.scale(chip * (1.2 - .2 * chip), chip);
+      c.beginPath();
+      c.moveTo(-126, -36);
+      c.quadraticCurveTo(4, -58, 132, -34);
+      c.quadraticCurveTo(152, -28, 136, -17);
+      c.quadraticCurveTo(76, 14, 14, 30);
+      c.quadraticCurveTo(2, 34, -10, 28);
+      c.quadraticCurveTo(-74, 6, -132, -20);
+      c.quadraticCurveTo(-146, -29, -126, -36);
+      c.fillStyle = '#edc15b';
+      c.fill();
+      c.lineWidth = 5;
+      c.strokeStyle = '#3a2408';
+      c.stroke();
+      for (let i = 0; i < 11; i++) oval(c, -104 + i * 21, -28 + Math.sin(i * 2.7) * 8 + (i % 2) * 8, 6, 2.5, '#b67d22');
+      oval(c, -8, -15, 58, 12, '#cf2f1b');
+      oval(c, 46, -23, 17, 5, '#cf2f1b');
+      oval(c, -20, -18, 34, 5, '#f0593a');
+      for (let i = 0; i < 5; i++) oval(c, -48 + i * 21, -15 + Math.sin(i * 4) * 5, 5, 3, i % 2 ? '#5d9c2c' : '#ffd35c');
+      c.restore();
+    }
+    // In over the rim, round and round, then out through the lid.
+    const toss = part(t, 0, 30), jug = GROUND - 150;
+    let x = at, y = jug, turn = 0, size = .68, wide = 1;
+    if (t < 30) {
+      const k = ease(toss);
+      x = mix(from, at, k);
+      y = mix(375, jug, k) - Math.sin(toss * Math.PI) * 170;
+      turn = -1.67 * (1 - k) - Math.PI * 2 * k;
+      size = mix(1, .68, k);
+    } else if (spinning) {
+      wide = Math.cos((t - 40) * .55);
+      y += Math.sin(t * .4) * 9;
+      turn = Math.sin(t * .23) * .2;
+    } else if (out) {
+      size = mix(.68, 1, ease(out));
+      y = mix(jug, GROUND - 107, out) - Math.sin(out * Math.PI) * 330;
+      turn = landed ? Math.sin(t * .16) * .13 : Math.PI * 4 * out;
+    }
+    const inside = t >= 30 && t < 94;
+    if (!inside && !landed && t < 30) doll(c, loser.id, 0, loser.face, x, y, turn, size);
+    c.save();
+    c.translate(at + slide + (spinning ? Math.sin(t * 2.3) * 3 : 0), GROUND + 2);
+    const jar = () => {
+      c.beginPath();
+      c.moveTo(-70, -66);
+      c.lineTo(-90, -248);
+      c.lineTo(90, -248);
+      c.lineTo(70, -66);
+      c.closePath();
+    };
+    if (Math.abs(slide) < 620) {
+      jar();
+      c.fillStyle = '#d9f6ff30';
+      c.fill();
+      c.save();
+      c.clip();
+      if (inside) doll(c, loser.id, 2, loser.face, 0, y - GROUND - 2, turn, size, wide);
+      if (fill) {
+        const top = -66 - fill * 182;
+        const salsa = c.createLinearGradient(0, top, 0, -66);
+        salsa.addColorStop(0, '#ff5a38c8');
+        salsa.addColorStop(1, '#a01608e8');
+        liquid(c, 96, -60, top, t * 3, salsa, 7);
+        for (let i = 0; i < 14; i++) {
+          const px = Math.cos(t * .5 + i * 1.3) * (20 + i % 4 * 16), py = -78 - (i * 31 + t * 3) % 150;
+          if (py > top + 6) oval(c, px, py, 6, 4, i % 3 ? '#ffd35c' : '#5d9c2c', i + t * .2);
+        }
+      }
+      c.restore();
+      jar();
+      c.lineWidth = 6;
+      c.strokeStyle = '#10201cd0';
+      c.stroke();
+      c.lineWidth = 3;
+      c.strokeStyle = '#e8fbffd0';
+      c.stroke();
+      c.fillStyle = '#ffffff70';
+      c.beginPath();
+      c.moveTo(-76, -232);
+      c.lineTo(-66, -232);
+      c.lineTo(-56, -110);
+      c.lineTo(-63, -110);
+      c.fill();
+      const base = c.createLinearGradient(0, -68, 0, 0);
+      base.addColorStop(0, '#5a5f6b');
+      base.addColorStop(1, '#1d2027');
+      c.fillStyle = base;
+      c.strokeStyle = '#0c0d10';
+      c.lineWidth = 5;
+      c.beginPath();
+      c.roundRect(-82, -68, 164, 68, 12);
+      c.fill();
+      c.stroke();
+      for (const px of [-52, -22]) {
+        oval(c, px, -33, 11, 11, '#0c0d10');
+        oval(c, px, -33, 8, 8, spinning && px < -40 ? '#ff5a38' : '#ffc94d');
+      }
+      text(c, 'SALSA', 32, -26, 21, '#ff7a55', 'center', 'Impact, Arial Black, sans-serif');
+      // The lid drops on, then blows off with the passenger behind it.
+      if (t > 24 && t < 118) {
+        c.save();
+        c.translate(away * -60 * out, -250 - 190 * (1 - part(t, 26, 38) ** 2) - Math.sin(Math.min(1, out * 1.3) * Math.PI) * 330);
+        c.rotate(out * 7);
+        c.fillStyle = '#343842';
+        c.beginPath();
+        c.roundRect(-96, -12, 192, 22, 7);
+        c.roundRect(-20, -26, 40, 16, 6);
+        c.fill();
+        c.stroke();
+        c.restore();
+      }
+    }
+    c.restore();
+    if (t >= 94) {
+      doll(c, loser.id, landed ? 0 : 2, loser.face, x, y, turn, size);
+      if (landed) {
+        for (let i = 0; i < 6; i++) oval(c, x + Math.sin(i * 2.2 + 1) * 34, y - 58 + i * 24, 8 - i % 3 * 2, 6 - i % 3, '#dd3a22');
+        dizzy(c, x, y - 108, t);
+      }
+      for (let i = 0; i < 16; i++) {
+        const age = t - 92;
+        if (age > 26) break;
+        oval(c, at + Math.sin(i * 1.9) * age * 8, GROUND - 250 - Math.cos(i * 1.3) * age * 7 - age * 5 + age * age * .55, 7 - i % 3, 5, i % 4 ? '#e8432a' : '#ffd35c');
+      }
+    }
+    puff(c, at, t - 118);
+  }
+
+  // The result moves up out of the way, and the gag gets its name.
+  function finale(c, state, t) {
+    const pickle = state.fighters[1].hp === 0;
+    const shade = c.createLinearGradient(0, 0, 0, 150);
+    shade.addColorStop(0, '#050a0be8');
+    shade.addColorStop(1, '#050a0b00');
+    c.fillStyle = shade;
+    c.fillRect(0, 0, W, 150);
+    const from = pickle ? 98 : 118, up = ease(part(t, from - 10, from)), pop = part(t, from, from + 8);
+    text(c, state.finale || state.notice, W / 2, mix(74, 42, up), mix(44, 27, up), '#e1f39d', 'center', 'Impact, Arial Black, sans-serif');
+    if (!pop) return;
+    c.save();
+    c.translate(W / 2, 98);
+    c.scale(1.5 - .5 * ease(pop), 1.5 - .5 * ease(pop));
+    c.globalAlpha = pop;
+    text(c, pickle ? 'YOU’VE BEEN PICKLED!' : 'SALSA SUPREME!', 0, 0, 56, pickle ? '#d5ef82' : '#ff9c6c', 'center', 'Impact, Arial Black, sans-serif');
+    c.restore();
+  }
+
   function fighter(c, f, time, paused) {
     if (f.fall !== undefined) return knockout(c, f);
     const airborne = GROUND - f.y;
@@ -823,7 +1146,13 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     const { width, bell } = state;
     const closest = !state.run || !width || reduced?.matches ? 1 : width < 700 ? 1.35 : 1.1;
     let left = W, right = 0;
+    const gag = state.finisher >= 0 && marksFor(state.fighters);
     for (const f of state.fighters) {
+      if (gag) {
+        left = Math.max(0, Math.min(left, gag.at - 190, gag.stand - 120));
+        right = Math.min(W, Math.max(right, gag.at + 190, gag.stand + 120));
+        continue;
+      }
       // Keep a full Ultimate in view, and a fallen fighter down to his hat.
       const reach = FIGHT_ULTIMATES[f.attack]?.phases[2].reach;
       const end = f.x + f.face * (reach ? reach + 50 : bell !== undefined && !f.hp ? -290 : 0);
@@ -1046,6 +1375,11 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     // Let a knockout blow hang for a moment before the fall.
     const hang = !reduced?.matches && state.fighters.some(f => !f.hp) ? KO_HOLD : 0;
     const ticks = over && reduced?.matches ? FALL : bell - hang;
+    // Pass finisher, the ticks since a finisher began, to play one.
+    const scene = !(state.finisher >= 0) ? undefined : reduced?.matches ? FINALE : Math.min(FINALE, state.finisher);
+    if (scene !== undefined) for (const [at, size] of state.fighters[1].hp ? SPINS : THUDS) {
+      if (scene >= at && scene - beat < at) Object.assign(shake, { size, age: 0 });
+    }
     const players = state.fighters.map(f => !over ? posed(f) : ticks < 0 ? { ...f, x: f.x + rattle(f) } : settle(f, ticks));
     // Make the flash ready while both fighters wait for the bell.
     if (state.run && state.delay) silhouette();
@@ -1055,14 +1389,27 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     follow(c);
     // Keep a diving or dashing fighter's hand visible at close quarters.
     const [a, b] = players;
-    ultimateField(c, a, b);
-    ultimateField(c, b, a);
-    const above = ((a.attack === 'dive' || a.attack === 'surge') && !b.attack) || b.fall !== undefined;
-    fighter(c, above ? b : a, time, state.pause);
-    fighter(c, above ? a : b, time, state.pause);
+    if (scene === undefined) {
+      ultimateField(c, a, b);
+      ultimateField(c, b, a);
+      const above = ((a.attack === 'dive' || a.attack === 'surge') && !b.attack) || b.fall !== undefined;
+      fighter(c, above ? b : a, time, state.pause);
+      fighter(c, above ? a : b, time, state.pause);
+    } else {
+      const gag = marksFor(state.fighters), { winner, stand } = gag;
+      const back = ease(part(scene, 0, 24)), x = mix(winner.x, stand, back);
+      const cheer = scene > 100 && scene < FINALE ? Math.abs(Math.sin((scene - 100) * .2)) * 14 : 0;
+      fighter(c, { ...players[winner.id], x, y: GROUND - cheer, vx: 0,
+        face: gag.at > x ? 1 : -1, walking: x !== winner.x && back < 1, walkDistance: -Math.abs(x - winner.x) }, time, state.pause);
+      (gag.loser.id ? pickled : blended)(c, gag, scene);
+    }
     projectiles(c, over ? state.projectiles.map(q => ({ ...q, x: q.x + q.vx * bell })) : state.projectiles);
     particles(c, state.particles);
     c.restore();
+    if (scene !== undefined) {
+      finale(c, state, scene);
+      return true;
+    }
     hud(c, over && ticks >= 0 ? { ...state, fighters: players } : state, zoom);
     if (state.pause) banner(c, 'PAUSED');
     else if (state.run && (state.ended || state.noticeTicks) && !(ticks < 0)) {

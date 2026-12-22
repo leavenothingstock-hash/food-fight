@@ -201,6 +201,12 @@ function createFightInput({ onStart, onPause, onBlur, onReset, onUnplug }) {
 
   return {
     poll, read, clearHeld, clearTaps,
+    // Has anybody pressed Jump or an attack since the last time of asking?
+    pressed() {
+      const any = taps.some((set) => set.size > 0);
+      clearTaps();
+      return any;
+    },
     // A controller matters to the next match only once somebody uses it.
     newMatch() {
       clearHeld();
