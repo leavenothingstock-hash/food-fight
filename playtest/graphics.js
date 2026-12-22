@@ -73,8 +73,9 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.fillText(value, x, y);
   }
 
+  const artFor = arena => arena === 'hq' || arena === 'dam' ? backdrops[arena] : facility;
   function stage(c, time, arena) {
-    const wanted = arena === 'hq' || arena === 'dam' ? backdrops[arena] : facility;
+    const wanted = artFor(arena);
     wanted.start();
     if (wanted.complete !== false && wanted.naturalWidth) backdrop = wanted;
     const image = backdrop;
@@ -166,7 +167,7 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
         if (size > shake.size * (1 - shake.age / 16)) Object.assign(shake, { size, age: 0 });
       } else if (mark.trail > f.hp) {
         mark.wait -= ticks;
-        if (mark.wait <= 0) mark.trail = Math.max(f.hp, mark.trail - 1.4 * ticks);
+        if (mark.wait <= 0) mark.trail = Math.max(f.hp, mark.trail - Math.max(1.4, (mark.trail - f.hp) * .08) * ticks);
       }
       busy ||= mark.trail > f.hp || mark.held < mark.hold + CATCH_UP;
     }
@@ -1031,7 +1032,8 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     if (note) text(c, note, W / 2, 211, 26 * Math.min(1.25, zoom), '#e1f39d');
   }
 
-  // Pass width, the canvas width on screen, to keep labels readable on a
+  // Pass note for a line above the round number, and soon for the arena that
+  // comes next. Pass width, the canvas width on screen, to keep labels readable on a
   // phone. Pass bell, the ticks since a round was decided, to play a fall.
   // Returns true while a hit or the camera is still settling.
   return function paint(c, state) {
@@ -1048,6 +1050,7 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     // Make the flash ready while both fighters wait for the bell.
     if (state.run && state.delay) silhouette();
     stage(c, time, state.arena);
+    if (state.soon) artFor(state.soon).start();
     c.save();
     follow(c);
     // Keep a diving or dashing fighter's hand visible at close quarters.
@@ -1063,7 +1066,7 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     hud(c, over && ticks >= 0 ? { ...state, fighters: players } : state, zoom);
     if (state.pause) banner(c, 'PAUSED');
     else if (state.run && (state.ended || state.noticeTicks) && !(ticks < 0)) {
-      banner(c, state.notice, over ? state.fighters.some(f => !f.hp) ? 'K.O.' : 'TIME!' : '', zoom);
+      banner(c, state.notice, over ? (state.ended && state.finale) || (state.fighters.some(f => !f.hp) ? 'K.O.' : 'TIME!') : state.note, zoom);
     }
     return settling || moving;
   };

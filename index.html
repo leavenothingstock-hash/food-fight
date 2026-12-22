@@ -35,6 +35,7 @@
             <a id="friend" href="https://play.dillin.org/#game=food-fight" target="_top" hidden>Fight a friend</a>
             <button type="button" id="train" disabled>Training</button>
           </div>
+          <p class="record" id="record" hidden></p>
         </div>
       </section>
       <div class="touch-pad touch-move" role="group" aria-label="Player one movement">
@@ -65,6 +66,7 @@
       </div>
       <label class="mode"><span>Mode</span>
         <select id="mode" aria-label="Mode" disabled>
+          <option value="arcade">Arcade</option>
           <option value="ai">vs Computer</option>
           <option value="local">2 Players</option>
           <option value="training">Training</option>
@@ -107,7 +109,8 @@
       <summary>Controls &amp; moves</summary>
       <div class="bindings">
         <p><kbd>Enter</kbd> Start or rematch · <kbd>P</kbd> Pause or resume · First to two rounds wins.</p>
-        <p><strong>vs Computer</strong> Play as either fighter with the first keyboard layout, touch or your controller.</p>
+        <p><strong>Arcade</strong> Win five fights. Each one is harder than the last. If you lose, continue from the same fight. Only fighting time counts, and your place and records stay on this device.</p>
+        <p><strong>vs Computer</strong> Play one match at the level you pick, as either fighter with the first keyboard layout, touch or your controller.</p>
         <p><strong>Training</strong> Choose either fighter and a rival action. Use the first keyboard layout, touch or your controller. Practice with full power and no timer. Reset with Enter or the controller View button.</p>
         <p><strong>Combo</strong> Get close. Tap Punch, then Heavy. For three hits, tap Punch twice, then Heavy. Leave less than a quarter second between taps. A block breaks your streak.</p>
         <p><strong>Power</strong> Land a hit, take damage or block a strike to charge up. At 100%, tap Ultimate on the ground. Guard or jump to escape a rival’s Ultimate.</p>

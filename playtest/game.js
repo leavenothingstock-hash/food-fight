@@ -17,6 +17,8 @@
     friendLink = document.querySelector('#friend'),
     modeSelect = document.querySelector('#mode'),
     arena = document.querySelector('#arena'),
+    arenaLabel = document.querySelector('.arena'),
+    recordLine = document.querySelector('#record'),
     ultimateButton = document.querySelector('#ultimate'),
     strikes = [...document.querySelectorAll('.touch-fight [data-action]')]
       .filter(({ dataset }) => dataset.action >= 3 && dataset.action <= 5),
@@ -84,9 +86,57 @@
     }
   }
   const saved = recall();
+  if (['arcade', 'ai'].includes(saved.mode)) modeSelect.value = saved.mode;
   if (['0', '1'].includes(saved.fighter)) trainee.value = saved.fighter;
   if (Object.hasOwn(levels, saved.level)) difficulty.value = saved.level;
   if (['facility', 'hq', 'dam'].includes(saved.arena)) arena.value = saved.arena;
+
+  // The arcade ladder. Each fighter climbs separately and keeps a place on
+  // it, so a phone that drops the page loses at most the fight in progress.
+  const LADDER = [
+    { level: 'easy', arena: 'facility' },
+    { level: 'steady', arena: 'dam' },
+    { level: 'sharp', arena: 'facility' },
+    { level: 'normal', arena: 'dam' },
+    { level: 'tough', arena: 'hq' },
+  ];
+  const whole = (value, most) => Number.isInteger(value) && value >= 0 && value <= most ? value : 0;
+  const climbs = [0, 1].map(id => {
+    const { rung, ticks, streak, far, time, best } = saved.climbs?.[id] ?? {};
+    return {
+      rung: whole(rung, LADDER.length - 1), ticks: whole(ticks, 1e8), streak: whole(streak, 1e6),
+      // Fights won in one climb, the fastest full climb and the longest streak.
+      far: whole(far, LADDER.length), time: whole(time, 1e8), best: whole(best, 1e6),
+    };
+  });
+  const clock = ticks => Math.floor(ticks / 3600) + ':' + String(Math.floor(ticks / 60) % 60).padStart(2, '0');
+  let step = 0, cleared = '';
+  const alone = () => mode === 'ai' || mode === 'arcade';
+
+  // Settle a ladder fight the moment it is decided, even if the player
+  // leaves before the buttons return. A loss keeps the place on the ladder.
+  function climb(won) {
+    const c = climbs[seat];
+    c.streak = won ? c.streak + 1 : 0;
+    c.best = Math.max(c.best, c.streak);
+    if (won) {
+      c.far = Math.max(c.far, ++c.rung);
+      if (c.rung === LADDER.length) {
+        const best = !c.time || c.ticks < c.time;
+        cleared = 'You cleared the ladder in ' + clock(c.ticks) + (best ? '. That is your best time!' : '. Your best time is ' + clock(c.time) + '.');
+        if (best) c.time = c.ticks;
+        c.rung = c.ticks = 0;
+      }
+    }
+    remember({ climbs });
+  }
+  function showRecord() {
+    const { far, time, best } = climbs[seat];
+    const text = (time ? 'Best time ' + clock(time) + '.' : far ? 'You have won ' + far + ' of 5 fights.' : 'Win five fights. Each one is harder.') +
+      (best > 1 ? ' Best streak ' + best + '.' : '');
+    recordLine.hidden = mode !== 'arcade';
+    if (recordLine.textContent !== text) recordLine.textContent = text;
+  }
 
   const techniques = [
     { ground: 'blast', air: 'dive', ultimate: 'license', shot: 'Seed shot' },
@@ -131,7 +181,7 @@
 
   function score() {
     const names = ['Dillin ', 'Habanero '];
-    if (mode === 'ai') names[1 - seat] = 'CPU ';
+    if (alone()) names[1 - seat] = 'CPU ';
     return fight.fighters.map((f, i) => names[i] + f.score).join(' · ');
   }
   // The styles use this to clear the menus away during a fight on a phone.
@@ -153,7 +203,9 @@
       if (fight.training?.seat !== seat) practice = { best: 0, pair: false, triple: false, ground: false, air: false, ultimate: false };
       fight = createTraining(seat, dummy.value || 'idle');
     } else {
-      fight = createFight(difficulty.value, Math.floor(Math.random() * 0x100000000));
+      step = climbs[seat].rung;
+      cleared = '';
+      fight = createFight(mode === 'arcade' ? LADDER[step].level : difficulty.value, Math.floor(Math.random() * 0x100000000));
     }
     acc = HEAD_START;
     rest = 0;
@@ -168,7 +220,7 @@
     pauseButton.textContent = 'Pause';
     startButton.textContent = fight.training ? 'Reset' : 'Restart';
     if (fight.training) coach();
-    else S.textContent = 'First to two rounds wins!';
+    else S.textContent = (mode === 'arcade' ? 'Fight ' + (step + 1) + ' of 5. ' : '') + 'First to two rounds wins!';
     noteRival(mode === 'local' && input.controllers() < 2 &&
       canUse('(any-pointer: coarse)') && !canUse('(any-pointer: fine)'));
     showState();
@@ -231,7 +283,8 @@
     ducking = !!mine[7];
     const rival = single ? null : input.read(1, false);
     if (rival?.some(Boolean)) noteRival(false);
-    const swap = mode === 'ai' && seat === 1;
+    const swap = alone() && seat === 1;
+    if (mode === 'arcade') climbs[seat].ticks++;
     stepFight(fight, swap ? null : mine, swap ? mine : rival, burst);
     audio.track(fight);
     if (fight.training) coach();
@@ -242,18 +295,21 @@
       if (fight.ended) {
         noteRival(false);
         pauseButton.disabled = true;
-        startButton.textContent = 'Rematch';
-        S.textContent = (a.score === 2 ? 'Dillin wins!' : 'Habanero wins!') + ' · ' + score();
+        const won = fight.fighters[seat].score === 2;
+        if (mode === 'arcade') climb(won);
+        startButton.textContent = again(won);
+        S.textContent = cleared || ((a.score === 2 ? 'Dillin wins!' : 'Habanero wins!') + ' · ' + score());
       }
     }
     moveParticles();
   }
+  const again = won => mode !== 'arcade' ? 'Rematch' : cleared ? 'Climb again' : won ? 'Next fight' : 'Continue';
   // Bring the overlay back with a rematch and one step up or down from here.
   function offerRematch() {
     const won = fight.fighters[seat].score === 2;
     const names = Object.keys(levels);
     const next = mode === 'ai' && names[names.indexOf(fight.difficulty) + (won ? 1 : -1)];
-    playButton.textContent = 'Rematch';
+    playButton.textContent = again(won);
     nextButton.hidden = !next;
     if (next) {
       nextButton.textContent = 'Try ' + levels[next];
@@ -263,8 +319,8 @@
         start();
       };
     }
-    friendLink.hidden = mode !== 'ai' || !!next || !won;
-    trainButton.hidden = mode !== 'ai' || !!next || won;
+    friendLink.hidden = !(cleared || (mode === 'ai' && !next && won));
+    trainButton.hidden = !alone() || !!next || won;
     startOverlay.hidden = false;
     showState();
     if (typing) playButton.focus({ preventScroll: true });
@@ -296,11 +352,16 @@
     // The artwork is laid out on a 960 by 540 stage at any canvas size.
     c.setTransform(C.width / 960, 0, 0, C.width / 960, 0, 0);
     paintFoodFight(c, {
-      ...fight, arena: arena.value || 'facility', particles, run, pause, width,
-      you: mode === 'ai' ? seat : undefined,
+      ...fight, arena: place(), particles, run, pause, width,
+      note: mode === 'arcade' ? 'FIGHT ' + (step + 1) + ' OF 5' : '',
+      finale: cleared && 'LADDER CLEARED!',
+      // Fetch the next backdrop while the last round plays.
+      soon: mode === 'arcade' && (fight.round > 1 || fight.ended) ? LADDER[step + 1]?.arena : undefined,
+      you: alone() ? seat : undefined,
       bell: fight.ended ? rest : fight.roundComplete ? 140 - fight.noticeTicks : undefined,
     });
   }
+  const place = () => mode === 'arcade' ? LADDER[step].arena : arena.value || 'facility';
   // A timestamp can arrive a little early or late. Read it as the whole
   // screen refresh it stands for, so every frame moves the fight equally.
   function elapsed(ms) {
@@ -378,10 +439,12 @@
   function showMode(next) {
     mode = next;
     difficultyLabel.hidden = mode !== 'ai';
+    arenaLabel.hidden = mode === 'arcade';
     fighterLabel.hidden = mode === 'local';
     rivalLabel.hidden = feedback.hidden = mode !== 'training';
   }
   function chooseMode(next) {
+    if (next === 'ai' || next === 'arcade') remember({ mode: next });
     showMode(next);
     start();
   }
@@ -391,6 +454,21 @@
     if (run) return;
     showMode(modeSelect.value || 'ai');
     seat = mode === 'local' ? 0 : Number(trainee.value || 0);
+    step = climbs[seat].rung;
+    showRecord();
+    // Pick up a climb where it stopped, or begin it again.
+    const under = mode === 'arcade' && (step || climbs[seat].ticks);
+    if (!playButton.disabled) playButton.textContent = under ? 'Fight ' + (step + 1) + ' of 5' : 'Start fight';
+    nextButton.hidden = !under;
+    trainButton.hidden = !!under;
+    if (under) {
+      nextButton.textContent = 'Start over';
+      nextButton.onclick = () => {
+        climbs[seat].rung = climbs[seat].ticks = 0;
+        remember({ climbs });
+        start();
+      };
+    }
     needsPaint = true;
   }
   window.addEventListener('pageshow', readMenus);
@@ -434,10 +512,9 @@
     onRefresh: refresh,
     onReady() {
       refresh();
-      readMenus();
-      playButton.textContent = 'Start fight';
       playButton.onclick = start;
       playButton.disabled = trainButton.disabled = startButton.disabled = modeSelect.disabled = difficulty.disabled = false;
+      readMenus();
     },
     onError(retry) {
       S.textContent = 'Fighters could not load. Check your connection and retry.';

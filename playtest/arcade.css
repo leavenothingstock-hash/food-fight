@@ -226,7 +226,9 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
   padding-bottom: clamp(4px, 1.6%, 20px);
   background: linear-gradient(transparent 58%, #0a1010d0);
 }
-[data-state="over"] .matchup { display: none; }
+[data-state="over"] :is(.matchup, .record) { display: none; }
+.record { margin: 0; font-size: clamp(.68rem, 1.5vw, .95rem); font-weight: 700; color: #f6f4e4; text-shadow: 0 1px 6px #000, 0 0 2px #000; font-variant-numeric: tabular-nums; }
+.record[hidden] { display: none; }
 #train, #next, #friend {
   text-transform: uppercase;
   letter-spacing: .07em;
@@ -374,4 +376,6 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
   [data-state="fighting"] #feedback { grid-area: hits; }
   [data-state="fighting"] :is(#status, #rival-note) { grid-area: note; margin: 0; line-height: 1.2; }
   [data-state="fighting"] .touch-pad { align-self: center; height: min(260px, 100svh - 16px); max-height: none; }
+  /* The bars already name both fighters. Leave the room to the ladder line. */
+  .starting:has(#record:not([hidden])) .matchup { display: none; }
 }

@@ -1186,3 +1186,111 @@ test('sound left on returns with the first Start, and says so if it cannot', asy
     assert.notEqual(startPrototype({ storage }).elements.get('#sound').textContent, 'Sound on');
   }
 });
+
+const LADDER = [['easy', 'facility'], ['steady', 'dam'], ['sharp', 'facility'], ['normal', 'dam'], ['tough', 'hq']];
+function enterArcade(options) {
+  const game = startPrototype({ loading: true, ...options });
+  const mode = game.elements.get('#mode');
+  // The menu lists Arcade first, so a real page selects it by itself.
+  mode.value ||= 'arcade';
+  game.art.onReady();
+  game.text = id => game.elements.get(id).textContent;
+  return game;
+}
+
+test('the ladder climbs five fights, continues after a loss, and keeps the records', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<select id="mode"[^>]*>\s*<option value="arcade">/);
+  const storage = shelf();
+  const game = enterArcade({ storage });
+  const { elements, press, tick, state, text } = game;
+  assert.equal(text('#play'), 'Start fight');
+  assert.equal(text('#record'), 'Win five fights. Each one is harder.');
+  assert.ok(elements.get('.difficulty').hidden && elements.get('.arena').hidden);
+  press('Enter');
+  let lost = false;
+  for (let step = 0; step < 5; step++) {
+    tick(1);
+    assert.equal(state().difficulty, LADDER[step][0]);
+    assert.equal(state().arena, LADDER[step][1]);
+    assert.equal(state().note, 'FIGHT ' + (step + 1) + ' OF 5');
+    assert.equal(text('#status'), 'Fight ' + (step + 1) + ' of 5. First to two rounds wins!');
+    if (step === 2 && !lost) {
+      lost = true;
+      finishMatch(game, 1);
+      tick(70);
+      assert.equal(text('#play'), 'Continue');
+      assert.equal(elements.get('#train').hidden, false);
+      step--;
+    } else {
+      finishMatch(game, 0);
+      // The arena stays up until the next fight begins.
+      assert.equal(state().arena, LADDER[step][1]);
+      assert.equal(state().soon, LADDER[step + 1]?.[1]);
+      tick(70);
+      assert.equal(text('#play'), step < 4 ? 'Next fight' : 'Climb again');
+      assert.equal(elements.get('#train').hidden, true);
+    }
+    assert.equal(elements.get('#next').hidden, true);
+    if (step < 4) elements.get('#play').onclick();
+  }
+  assert.equal(state().finale, 'LADDER CLEARED!');
+  assert.match(text('#status'), /^You cleared the ladder in 0:\d\d\. That is your best time!$/);
+  assert.equal(elements.get('#friend').hidden, false);
+  const [dillin, habanero] = JSON.parse(storage.text).climbs;
+  assert.ok(dillin.time > 0 && dillin.ticks === 0 && dillin.rung === 0);
+  assert.deepEqual([dillin.far, dillin.best, dillin.streak], [5, 3, 3]);
+  assert.equal(habanero.far, 0);
+  const later = enterArcade({ storage });
+  assert.match(later.text('#record'), /^Best time 0:\d\d\. Best streak 3\.$/);
+  assert.equal(later.text('#play'), 'Start fight');
+  press('Enter');
+  tick(1);
+  assert.equal(state().difficulty, 'easy');
+});
+
+test('a climb waits for each fighter after a reload, and can start over', () => {
+  const storage = shelf();
+  const first = enterArcade({ storage });
+  first.press('Enter');
+  finishMatch(first, 0);
+  const { elements, press, tick, state, text } = enterArcade({ storage });
+  assert.equal(text('#play'), 'Fight 2 of 5');
+  assert.equal(text('#next'), 'Start over');
+  assert.equal(text('#record'), 'You have won 1 of 5 fights.');
+  tick(5);
+  assert.equal(state().arena, 'dam');
+  const you = elements.get('#trainee');
+  you.value = '1';
+  you.onchange();
+  assert.equal(text('#play'), 'Start fight');
+  assert.ok(elements.get('#next').hidden && !elements.get('#train').hidden);
+  you.value = '0';
+  you.onchange();
+  elements.get('#next').onclick();
+  tick(1);
+  assert.equal(state().difficulty, 'easy');
+  assert.equal(JSON.parse(storage.text).climbs[0].far, 1);
+  press('KeyP');
+  // One fight keeps today's levels, and the next visit remembers the change.
+  elements.get('#difficulty').value = 'normal';
+  elements.get('#mode').onchange({ target: { value: 'ai' } });
+  tick(1);
+  assert.equal(state().difficulty, 'normal');
+  assert.equal(state().note, '');
+  assert.equal(elements.get('.arena').hidden, false);
+  assert.equal(startPrototype({ storage }).elements.get('#mode').value, 'ai');
+});
+
+test('the ladder still climbs with storage blocked or full of nonsense', () => {
+  for (const storage of [shelf(null, true), shelf('{"climbs":[{"rung":99,"ticks":-4,"time":"fast"},7],"mode":"local"}'), shelf('{"climbs":"x"}')]) {
+    const game = enterArcade({ storage });
+    assert.equal(game.text('#play'), 'Start fight');
+    game.press('Enter');
+    finishMatch(game, 0);
+    game.tick(70);
+    game.press('Enter');
+    game.tick(1);
+    assert.equal(game.state().difficulty, 'steady');
+  }
+});
