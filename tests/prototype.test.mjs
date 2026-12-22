@@ -845,6 +845,8 @@ test('a player can fight the computer as Habanero with the usual controls', () =
   keys.keyup({ code: 'KeyA' });
   assert.ok(habanero.x < 700);
   assert.ok(state().cpu, 'The computer plays the other seat');
+  // Each match has a new seed, and the computer sometimes waits before it walks.
+  for (let i = 0; i < 120 && dillin.x <= 220; i++) tick(1);
   assert.ok(dillin.x > 220);
   habanero.meter = 100;
   Object.assign(habanero, { attack: '', stun: 0, cd: 0, block: false, y: 426 });
