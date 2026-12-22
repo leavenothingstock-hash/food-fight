@@ -7,23 +7,32 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
   const palette = ['#d5ef82', '#ff9c6c'];
   const names = ['DOUBLE-O-DILL', 'HERR HABANERO'];
 
+  // Decode each sheet as it arrives, so the first punch does not wait for it.
   function loadArt(filename, loaded = onRefresh) {
     const image = new Image();
-    image.onload = loaded;
-    image.src = 'playtest/' + filename;
+    image.onload = () => image.decode ? image.decode().then(loaded, loaded) : loaded();
+    image.start = () => { if (!image.src) image.src = 'playtest/' + filename; };
     return image;
   }
   // The stance sheet doubles as the fallback for all walk and attack poses.
-  const fighters = loadArt('fighters.webp', onReady);
+  // It alone unlocks the Start button, so nothing else may slow it down.
+  const fighters = loadArt('fighters.webp');
+  fighters.onload = () => {
+    onReady();
+    for (const image of [...attacks, ...walks]) image.start();
+  };
+  fighters.start();
   let retries = 0;
   fighters.onerror = () => onError(() => {
     // WebKit can reuse a failed preload when assigned the same URL.
     fighters.src = 'playtest/fighters.webp?retry=' + ++retries;
   });
-  // Alternate art is optional. Keep the facility available until the new
-  // backdrop decodes, including on a frozen or paused frame.
+  // Each backdrop loads when it is first wanted. The last one drawn stays up
+  // until the new one decodes, including on a frozen or paused frame.
   const facility = loadArt('arena.webp');
-  const backdrops = { hq: null, dam: null };
+  const backdrops = { hq: loadArt('hq.webp'), dam: loadArt('dam.webp') };
+  let backdrop = facility;
+  backdrops.hq.onerror = backdrops.dam.onerror = facility.start;
   const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const walks = [loadArt('dillin-walk.webp'), loadArt('habanero-walk.webp')];
   const attacks = [loadArt('dillin-attacks.webp'), loadArt('habanero-attacks.webp')];
@@ -65,11 +74,10 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
   }
 
   function stage(c, time, arena) {
-    let image = facility;
-    if (arena === 'hq' || arena === 'dam') {
-      const alternate = backdrops[arena] ||= loadArt(arena + '.webp');
-      if (alternate.naturalWidth) image = alternate;
-    }
+    const wanted = arena === 'hq' || arena === 'dam' ? backdrops[arena] : facility;
+    wanted.start();
+    if (wanted.complete !== false && wanted.naturalWidth) backdrop = wanted;
+    const image = backdrop;
     c.fillStyle = '#122824';
     c.fillRect(0, 0, W, H);
     c.save();
@@ -201,7 +209,7 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
   // WebKit has no canvas filter. Keep one white copy of the stances instead.
   let white;
   function silhouette() {
-    if (!white && globalThis.document?.createElement) {
+    if (!white && fighters.naturalWidth && globalThis.document?.createElement) {
       white = document.createElement('canvas');
       white.width = fighters.naturalWidth;
       white.height = fighters.naturalHeight;
@@ -1037,6 +1045,8 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     const hang = !reduced?.matches && state.fighters.some(f => !f.hp) ? KO_HOLD : 0;
     const ticks = over && reduced?.matches ? FALL : bell - hang;
     const players = state.fighters.map(f => !over ? posed(f) : ticks < 0 ? { ...f, x: f.x + rattle(f) } : settle(f, ticks));
+    // Make the flash ready while both fighters wait for the bell.
+    if (state.run && state.delay) silhouette();
     stage(c, time, state.arena);
     c.save();
     follow(c);

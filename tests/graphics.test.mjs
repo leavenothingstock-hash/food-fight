@@ -7,15 +7,16 @@ const source = ['combat', 'graphics'].map(name =>
   readFileSync(new URL('../playtest/' + name + '.js', import.meta.url), 'utf8')).join('\n');
 
 // Trace captions and sprite choices without a DOM or an audio device.
-function cabinet(withAttacks = true, reduced = false, clock = { now: 500 }) {
+function cabinet(withAttacks = true, reduced = false, clock = { now: 500 }, loaded = true) {
   const images = [];
   class Image {
     constructor() { images.push(this); }
-    get naturalWidth() { return this.loading ? 0 : !withAttacks && this.src.includes('-attacks') ? 0 : 960; }
+    get naturalWidth() { return !this.src || this.loading || (!withAttacks && this.src.includes('-attacks')) ? 0 : 960; }
   }
   const { paint, createTraining, createFight, stepFight, impact } = runInNewContext(
-    source + '\n({ paint:createFightRenderer({}), createTraining, createFight, stepFight, impact:FIGHT_ATTACK_IMPACT })',
+    source + '\n({ paint:createFightRenderer({ onReady() {}, onRefresh() {} }), createTraining, createFight, stepFight, impact:FIGHT_ATTACK_IMPACT })',
     { Image, matchMedia: () => ({ matches: reduced }), performance: { now: () => clock.now } });
+  if (loaded) images.find(({ src }) => src).onload();
   function draw(frame) {
     const labels = [], art = [], motes = [], turns = [], sizes = [], places = [], bars = [];
     let depth = 0, zoom = 0, view;
@@ -131,29 +132,49 @@ test('ultimate captions and damage follow the actual move, even without the atta
   }
 });
 
-test('load only requested arenas, with a fallback and no ambient motion if reduced', () => {
+test('load only requested arenas, keep the last one up meanwhile and add no ambient motion if reduced', () => {
+  const requested = images => images.filter(({ src }) => /(arena|hq|dam)\.webp$/.test(src || '')).map(({ src }) => src);
   const { draw, images, createFight } = cabinet();
   const frame = createFight();
-  const count = images.length;
-  const original = draw(frame);
-  assert.equal(original.art[0], 'playtest/arena.webp');
-  assert.equal(images.length, count);
+  assert.deepEqual(requested(images), []);
+  assert.equal(draw(frame).art[0], 'playtest/arena.webp');
   frame.arena = 'unknown';
   assert.equal(draw(frame).art[0], 'playtest/arena.webp');
-  assert.equal(images.length, count);
+  assert.deepEqual(requested(images), ['playtest/arena.webp']);
   for (const name of ['hq', 'dam']) {
-    frame.arena = name;
-    const selected = draw(frame);
-    assert.equal(selected.art[0], 'playtest/' + name + '.webp');
-    const image = images.at(-1);
-    image.loading = true;
-    assert.equal(draw(frame).art[0], original.art[0]);
-    image.loading = false;
-    assert.equal(draw(frame).art[0], image.src);
-    const still = cabinet(true, true).draw(frame);
+    const { draw, images } = cabinet();
+    const path = 'playtest/' + name + '.webp';
+    draw({ ...frame, arena: 'facility' });
+    for (const image of images) if (!image.src) image.loading = true;
+    assert.equal(draw({ ...frame, arena: name }).art[0], 'playtest/arena.webp');
+    images.find(({ src }) => src === path).loading = false;
+    const selected = draw({ ...frame, arena: name });
+    assert.equal(selected.art[0], path);
+    const still = cabinet(true, true).draw({ ...frame, arena: name });
     assert.ok(still.motes.length < selected.motes.length);
+    // A returning player who chose this arena never downloads the first one,
+    // unless this one cannot load.
+    const direct = cabinet();
+    direct.draw({ ...frame, arena: name });
+    assert.deepEqual(requested(direct.images), [path]);
+    direct.images.find(({ src }) => src === path).onerror();
+    assert.deepEqual(requested(direct.images).sort(), ['playtest/arena.webp', path]);
   }
-  assert.equal(images.length, count + 2);
+});
+
+test('the stance sheet downloads alone, then the attacks, then the walks', () => {
+  const { images } = cabinet(true, false, undefined, false);
+  const paths = () => images.filter(({ src }) => src).map(({ src }) => src);
+  assert.deepEqual(paths(), ['playtest/fighters.webp']);
+  const sheet = images.find(({ src }) => src);
+  sheet.onload();
+  assert.equal(paths().length, 5);
+  sheet.onload();
+  assert.equal(paths().length, 5);
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const preloads = [...html.matchAll(/<link rel="preload"[^>]*>/g)].map(([tag]) => tag);
+  assert.equal(preloads.length, 1);
+  assert.match(preloads[0], /fighters\.webp" fetchpriority="high"/);
 });
 
 test('a knockout lays down every fighter at zero health and says so above the result', () => {
