@@ -18,6 +18,8 @@
     modeSelect = document.querySelector('#mode'),
     arena = document.querySelector('#arena'),
     ultimateButton = document.querySelector('#ultimate'),
+    strikes = [...document.querySelectorAll('.touch-fight [data-action]')]
+      .filter(({ dataset }) => dataset.action >= 3 && dataset.action <= 5),
     trainee = document.querySelector('#trainee'),
     dummy = document.querySelector('#dummy'),
     fighterLabel = document.querySelector('.fighter'),
@@ -51,6 +53,8 @@
     seat = 0,
     width,
     rest = 0,
+    ducking = false,
+    stance = 0,
     typing = false;
   // Combat advances at 60 Hz. Start a quarter step in, so a 60 or 120 Hz
   // screen never lands on the edge where noise skips a step, then doubles one.
@@ -200,6 +204,7 @@
     }
     const single = mode !== 'local';
     const mine = input.read(0, single);
+    ducking = !!mine[7];
     const rival = single ? null : input.read(1, false);
     if (rival?.some(Boolean)) noteRival(false);
     const swap = mode === 'ai' && seat === 1;
@@ -239,8 +244,23 @@
     showState();
     if (typing) playButton.focus({ preventScroll: true });
   }
+  // The same button does something else from a crouch or a jump. Say so while
+  // it lasts. Standing keeps the plain names that the help and drills use.
+  function nameStrikes(f) {
+    const live = run && !pause && !fight.ended && !fight.delay && !f.stun;
+    // Inferno Uppercut leaves the floor too, but it is not a jump.
+    const next = !live ? 0 : f.y < FIGHT_FLOOR && f.attack !== 'uppercut' ? 2 : ducking ? 1 : 0;
+    if (stance === next * 2 + seat) return;
+    stance = next * 2 + seat;
+    for (const button of strikes) {
+      const move = fightAttack(seat, next === 2, (1 << button.dataset.action) | (next === 1 ? 128 : 0));
+      const name = moveNames[move] || 'Special';
+      if (button.textContent !== name) button.textContent = name;
+    }
+  }
   function draw() {
     const f = fight.fighters[seat];
+    nameStrikes(f);
     const ready = run && !pause && !fight.ended && !fight.delay && f.meter === FULL_METER &&
       f.y === FIGHT_FLOOR && !f.attack && !f.stun && !f.cd && !f.block;
     const label = ready ? 'Ultimate · Ready' : 'Ultimate · ' + f.meter + '%';

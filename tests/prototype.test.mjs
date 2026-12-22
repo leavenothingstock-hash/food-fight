@@ -1059,3 +1059,38 @@ test('the sound button can be tried again after audio fails to open', async () =
     assert.equal(sound['aria-pressed'], 'false');
   }
 });
+
+test('the strike buttons name the move a crouch or a jump gives them, and rest on the plain names', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  for (const name of ['Punch', 'Heavy', 'Special']) assert.ok(html.includes('aria-label="' + name + '">' + name + '<'));
+  for (const [seat, ground, air] of [['0', 'Brine Blast', 'Dill Dive'], ['1', 'Inferno Uppercut', 'Scoville Surge']]) {
+    const { elements, tick, press, keys, buttons, state } = startPrototype();
+    const names = () => [3, 4, 5].map(action => buttons[action].textContent);
+    const plain = ['Punch', 'Heavy', 'Special'];
+    elements.get('#trainee').value = seat;
+    elements.get('#mode').onchange({ target: { value: 'training' } });
+    const finger = { pointerId: 1, button: 0, preventDefault() {} };
+    tick(2);
+    buttons[7].pointerdown(finger);
+    tick(2);
+    assert.deepEqual(names(), ['Low jab', 'Sweep', ground]);
+    // The names stay put while the move they started plays out.
+    press('KeyH');
+    tick(20);
+    assert.ok(state().fighters[seat].attack);
+    assert.deepEqual(names(), ['Low jab', 'Sweep', ground]);
+    press('KeyP');
+    tick(1);
+    assert.deepEqual(names(), plain);
+    press('KeyP');
+    buttons[7].pointerup(finger);
+    tick(70);
+    assert.deepEqual(names(), plain);
+    keys.keydown({ code: 'KeyW', preventDefault() {} });
+    keys.keyup({ code: 'KeyW' });
+    tick(4);
+    assert.deepEqual(names(), ['Overhead', 'Overhead', air]);
+    tick(60);
+    assert.deepEqual(names(), plain);
+  }
+});
