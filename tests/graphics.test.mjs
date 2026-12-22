@@ -18,7 +18,7 @@ function cabinet(withAttacks = true, reduced = false, clock = { now: 500 }) {
     { Image, matchMedia: () => ({ matches: reduced }), performance: { now: () => clock.now } });
   function draw(frame) {
     const labels = [], art = [], motes = [], turns = [], sizes = [], places = [], bars = [];
-    let depth = 0;
+    let depth = 0, zoom = 0, view;
     const ctx = new Proxy({
       save: () => depth++,
       restore: () => assert.ok(depth-- > 0),
@@ -32,7 +32,13 @@ function cabinet(withAttacks = true, reduced = false, clock = { now: 500 }) {
         turns.push(angle);
       },
       drawImage: image => art.push(image.src),
-      translate: (x, y) => places.push([x, y]),
+      // The camera zooms both ways alike, then moves to its corner.
+      scale: (x, y) => { zoom = x === y ? x : 0; },
+      translate: (x, y) => {
+        places.push([x, y]);
+        if (zoom > 1) view ||= { zoom, left: -x, top: -y };
+        zoom = 0;
+      },
       fillRect: (x, y, w) => bars.push([ctx.fillStyle, x, w]),
       ellipse: (...args) => {
         assert.ok(args.every(n => typeof n !== 'number' || Number.isFinite(n)));
@@ -48,7 +54,7 @@ function cabinet(withAttacks = true, reduced = false, clock = { now: 500 }) {
     const busy = paint(ctx, { ...frame, run: true, particles: [] });
     assert.equal(depth, 0);
     assert.equal(JSON.stringify(frame), before);
-    return { labels, art, motes, turns, sizes, places, bars, busy };
+    return { labels, art, motes, turns, sizes, places, bars, busy, view };
   }
   return { draw, images, createTraining, createFight, stepFight, impact };
 }
@@ -282,4 +288,44 @@ test('only a hit shakes the arena, and never with reduced motion', () => {
     }
     assert.equal(draw(frame).places.length, still);
   }
+});
+
+test('the camera comes in close on a phone, keeps both fighters in view and rests with reduced motion', () => {
+  const clock = { now: 500 };
+  const { draw, createFight } = cabinet(true, false, clock);
+  const settle = (change, width = 374, ticks = 120) => {
+    const frame = { ...createFight(), delay: 0, noticeTicks: 0, width };
+    change(frame.fighters, frame);
+    let view;
+    for (let t = 0; t < ticks; t++) {
+      clock.now += 1000 / 60;
+      ({ view } = draw(frame));
+    }
+    return view || { zoom: 1, left: 0, top: 0 };
+  };
+  const at = (a, b) => fighters => { fighters[0].x = a; fighters[1].x = b; };
+  const close = settle(at(430, 530));
+  assert.ok(close.zoom > 1.34 && close.zoom <= 1.35);
+  // Head, hands and boots all fit, on the floor and at the top of a jump.
+  assert.ok(close.left < 430 - 120 && close.left + 960 / close.zoom > 530 + 120);
+  assert.ok(close.top < 278 - 188 && close.top + 540 / close.zoom > 426 + 20);
+  for (const [a, b] of [[48, 123], [837, 912]]) {
+    const { zoom, left } = settle(at(a, b));
+    assert.ok(zoom > 1.34 && left >= 0 && left + 960 / zoom <= 960.01);
+    assert.ok(left <= a && left + 960 / zoom >= b);
+  }
+  assert.ok(settle(at(48, 912)).zoom < 1.01);
+  // The first Ultimate pulse reaches 560 units and the last one 600.
+  const beam = settle(fighters => {
+    at(250, 700)(fighters);
+    fighters[0].attack = 'license';
+    fighters[0].t = 40;
+  });
+  assert.ok(beam.left < 130 && beam.left + 960 / beam.zoom > 850);
+  assert.ok(settle(at(430, 530), 1200).zoom < 1.101);
+  const still = cabinet(true, true).draw({ ...createFight(), delay: 0, width: 374 });
+  assert.equal(still.view, undefined);
+  // A round opens with the camera already in place.
+  const opening = cabinet().draw({ ...createFight(), width: 374 });
+  assert.ok(!opening.busy && opening.view.zoom > 1);
 });

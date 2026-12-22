@@ -72,7 +72,11 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     }
     c.fillStyle = '#122824';
     c.fillRect(0, 0, W, H);
+    c.save();
+    follow(c);
     if (image.naturalWidth) c.drawImage(image, 0, 0, W, H);
+    c.restore();
+    // The shade stays with the bars, so their labels read at any zoom.
     const shade = c.createLinearGradient(0, 0, 0, H);
     shade.addColorStop(0, '#030b0ee8');
     shade.addColorStop(.15, '#030b0e80');
@@ -85,6 +89,7 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     const snow = image !== facility && arena === 'dam';
     const embers = image !== facility && arena === 'hq';
     c.save();
+    follow(c);
     for (let i = 0; i < (snow ? 52 : 24); i++) {
       const depth = 1 + i % 4;
       c.globalAlpha = .15 + (snow || embers ? .53 : .16) * Math.sin(time * .9 + i) ** 2;
@@ -124,11 +129,10 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
 
   // Compare health with the last picture, as the sounds do, so a screen that
   // skips the exact tick of a blow still shows it. Return true while moving.
-  function react(state, now) {
+  function react(state, now, ticks) {
     const gap = now - painted;
     // A new round, the title and a long silence start from a clean picture.
     const fresh = !state.run || state.round !== lastRound || gap > 500;
-    const ticks = state.pause ? 0 : Math.min(3, gap / STEP);
     painted = now;
     lastRound = state.round;
     shake.age += ticks;
@@ -802,14 +806,42 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     c.restore();
   }
 
-  // Shake the arena and leave the bars alone. Moving in a touch as it shakes
-  // keeps the edge of the backdrop out of view.
-  function jostle(c) {
+  // Come in close while the fighters trade blows, most of all on a phone,
+  // and ease back out as they separate. Only the picture moves. The bars,
+  // the clock and everything the fight measures stay where they are.
+  const camera = { zoom: 1, x: W / 2 };
+  function aim(state, ticks) {
+    const { width, bell } = state;
+    const closest = !state.run || !width || reduced?.matches ? 1 : width < 700 ? 1.35 : 1.1;
+    let left = W, right = 0;
+    for (const f of state.fighters) {
+      // Keep a full Ultimate in view, and a fallen fighter down to his hat.
+      const reach = FIGHT_ULTIMATES[f.attack]?.phases[2].reach;
+      const end = f.x + f.face * (reach ? reach + 50 : bell !== undefined && !f.hp ? -290 : 0);
+      left = Math.max(0, Math.min(left, f.x - 210, end));
+      right = Math.min(W, Math.max(right, f.x + 210, end));
+    }
+    const zoom = Math.max(1, Math.min(closest, W / (right - left)));
+    const x = (left + right) / 2;
+    // Start every round in place. Pull back faster than it moves in.
+    const opening = state.delay && !state.training && bell === undefined;
+    camera.zoom += (zoom - camera.zoom) * (opening ? 1 : 1 - (zoom > camera.zoom ? .95 : .86) ** ticks);
+    camera.x += (x - camera.x) * (opening ? 1 : 1 - .88 ** ticks);
+    return Math.abs(zoom - camera.zoom) > .002 || Math.abs(x - camera.x) > .5;
+  }
+
+  // Apply the camera and the shake together. Zooming in a touch while it
+  // shakes, and stopping at the walls, keeps the backdrop's edge out of view.
+  function follow(c) {
     const size = reduced?.matches ? 0 : shake.size * Math.max(0, 1 - shake.age / 16) ** 1.5;
-    if (size < .2) return;
-    const zoom = 1 + size * .0035;
-    c.translate(W / 2 * (1 - zoom) + Math.sin(shake.age * 2.1 + 1) * size, H / 2 * (1 - zoom) + Math.cos(shake.age * 2.7) * size * .6);
+    const zoom = Math.max(camera.zoom, 1 + size * .0035);
+    if (zoom < 1.001) return;
+    const wide = W / zoom, tall = H / zoom;
+    const x = camera.x - wide / 2 + Math.sin(shake.age * 2.1 + 1) * size;
+    // The floor stays put as the view closes in, with headroom for a jump.
+    const y = (H - tall) * .64 + Math.cos(shake.age * 2.7) * size * .6;
     c.scale(zoom, zoom);
+    c.translate(-Math.max(0, Math.min(W - wide, x)), -Math.max(0, Math.min(H - tall, y)));
   }
 
   function barPath(c) {
@@ -827,7 +859,7 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     const size = Math.min(1.35, zoom);
     const scale = size * (1 + Math.max(0, f.comboTicks - 52) * .013);
     c.save();
-    c.translate(f.id ? W - 147 * size : 147 * size, 482);
+    c.translate(f.id ? W - 147 * size : 147 * size, 482 + 40 * (camera.zoom - 1));
     c.scale(scale, scale);
     c.globalAlpha = Math.min(1, f.comboTicks / 9);
     c.save();
@@ -993,20 +1025,21 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
 
   // Pass width, the canvas width on screen, to keep labels readable on a
   // phone. Pass bell, the ticks since a round was decided, to play a fall.
-  // Returns true while a hit is still settling and wants another paint.
+  // Returns true while a hit or the camera is still settling.
   return function paint(c, state) {
     const now = performance.now(), time = now / 1000;
     const zoom = state.width ? Math.max(1, Math.min(1.7, 620 / state.width)) : 1;
     const { bell } = state;
     const over = bell !== undefined;
-    const busy = react(state, now);
+    const beat = state.pause ? 0 : Math.min(3, (now - painted) / STEP);
+    const settling = react(state, now, beat), moving = aim(state, beat);
     // Let a knockout blow hang for a moment before the fall.
     const hang = !reduced?.matches && state.fighters.some(f => !f.hp) ? KO_HOLD : 0;
     const ticks = over && reduced?.matches ? FALL : bell - hang;
     const players = state.fighters.map(f => !over ? posed(f) : ticks < 0 ? { ...f, x: f.x + rattle(f) } : settle(f, ticks));
-    c.save();
-    jostle(c);
     stage(c, time, state.arena);
+    c.save();
+    follow(c);
     // Keep a diving or dashing fighter's hand visible at close quarters.
     const [a, b] = players;
     ultimateField(c, a, b);
@@ -1022,6 +1055,6 @@ function createFightRenderer({ onReady, onError, onRefresh }) {
     else if (state.run && (state.ended || state.noticeTicks) && !(ticks < 0)) {
       banner(c, state.notice, over ? state.fighters.some(f => !f.hp) ? 'K.O.' : 'TIME!' : '', zoom);
     }
-    return busy;
+    return settling || moving;
   };
 }
