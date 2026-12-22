@@ -164,11 +164,15 @@ const FIGHT_CPU = {
   easy:   { delay: 22, think: 15, react: 0.28, mistake: 0.38, guard: 0, learn: 0, punish: 0, finish: 0 },
   normal: { delay: 12, think: 11, react: 0.46, mistake: 0.22, guard: 0.3, learn: 0.1, punish: 0.6, finish: 0.5 },
   hard:   { delay: 10, think: 6,  react: 0.82, mistake: 0.09, guard: 0.5, learn: 0.2, punish: 1, finish: 1 },
+  // Steps between those three for the arcade ladder.
+  steady: { delay: 20, think: 16, react: 0.2, mistake: 0.5, guard: 0.05, learn: 0.02, punish: 0.1, finish: 0 },
+  sharp:  { delay: 18, think: 14, react: 0.3, mistake: 0.36, guard: 0.15, learn: 0.05, punish: 0.3, finish: 0.2 },
+  tough:  { delay: 11, think: 8, react: 0.65, mistake: 0.14, guard: 0.4, learn: 0.15, punish: 0.8, finish: 0.8 },
 };
 function computerActions(state, seat) {
   const me = state.fighters[seat], opponent = state.fighters[1 - seat];
   const difficulty = state.difficulty;
-  const skill = difficulty === 'easy' || difficulty === 'hard' ? FIGHT_CPU[difficulty] : FIGHT_CPU.normal;
+  const skill = Object.hasOwn(FIGHT_CPU, difficulty) ? FIGHT_CPU[difficulty] : FIGHT_CPU.normal;
   const brain = state.cpu ??= {
     seed: (state.seed + state.round * 79) >>> 0, history: [], wait: 0, plan: 0,
     last: '', repeats: 0, idle: 0, notice: false, brace: 0,

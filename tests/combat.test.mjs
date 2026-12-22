@@ -981,3 +981,40 @@ test('Dillin as the computer never answers a jump with Brine Blast, which cannot
   }
   assert.equal(answered, 0);
 });
+
+test('each step of the ladder beats a button masher more often than the last', () => {
+  // The same clumsy player meets every level: walk in, then press anything.
+  const wins = level => {
+    let won = 0, seed = 1;
+    const roll = n => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor(seed / 2 ** 32 * n);
+    };
+    for (let match = 0; match < 40; match++) {
+      const state = createFight(level, match * 7919 + 13);
+      let held = 0, left = 0;
+      while (!state.ended) {
+        const [a, b] = state.fighters;
+        if (state.delay) held = left = 0;
+        else if (left) left--;
+        else if (held && held !== RIGHT && held !== LEFT) [held, left] = [0, 8];
+        else if (Math.abs(a.x - b.x) > 120) [held, left] = [b.x > a.x ? RIGHT : LEFT, 5];
+        else [held, left] = [[PUNCH, HEAVY, SPECIAL, DOWN | PUNCH, DOWN | HEAVY, JUMP, ULTIMATE][roll(7)], 2];
+        stepFight(state, held, null);
+      }
+      won += state.fighters[0].score === 2;
+    }
+    return won;
+  };
+  const climb = ['easy', 'steady', 'sharp', 'normal', 'tough'].map(wins);
+  // Nobody this clumsy gets past the last two often enough to rank them.
+  for (let i = 1; i < 4; i++) assert.ok(climb[i] < climb[i - 1], climb.join(' '));
+  assert.ok(climb[0] >= 36 && climb[1] >= 20 && climb[4] <= 4, climb.join(' '));
+  // Anything else still plays as Normal.
+  const [normal, odd] = ['normal', 'toString'].map(level => {
+    const state = createFight(level, 5);
+    advance(state, 900, RIGHT, null);
+    return JSON.stringify({ ...state, difficulty: '' });
+  });
+  assert.equal(odd, normal);
+});

@@ -10,7 +10,7 @@ function makePad(index) {
   };
 }
 
-function startPrototype({ loading = false, touchOnly = false } = {}) {
+function startPrototype({ loading = false, touchOnly = false, reduced = false, storage, audio } = {}) {
   const elements = new Map();
   const keys = {};
   const documentEvents = {};
@@ -44,6 +44,8 @@ function startPrototype({ loading = false, touchOnly = false } = {}) {
             disabled: true, dataset: {}, focused: 0,
             getContext: () => ({ setTransform() {} }),
             focus() { this.focused++; },
+            getAttribute(key) { return this[key]; },
+            setAttribute(key, value) { this[key] = value; },
             addEventListener(type, handler) { this[type] = handler; },
           });
         }
@@ -64,7 +66,9 @@ function startPrototype({ loading = false, touchOnly = false } = {}) {
       observe() {}
     },
     devicePixelRatio: 2,
-    matchMedia: (query) => ({ matches: query.includes('coarse') === touchOnly }),
+    ...(storage && { localStorage: storage }),
+    ...(audio && { AudioContext: audio }),
+    matchMedia: (query) => ({ matches: query.includes('reduced') ? reduced : query.includes('coarse') === touchOnly }),
     navigator: { getGamepads: () => pads },
     requestAnimationFrame: (callback) => { frame = callback; },
     createFightRenderer(events) {
@@ -261,13 +265,14 @@ test('prototype supports two gamepads, analog movement, and a single jump per pr
 
 test('short controller taps between simulation steps work on either seat', () => {
   for (const mode of ['local', 'ai']) {
-    const { elements, pads, tick, state } = startPrototype();
+    const { elements, pads, tick, state, press } = startPrototype();
     const first = makePad(0);
     const second = makePad(1);
     pads.push(first, second);
     // Easy cannot react this soon. Normal sometimes opened with a shot here.
     elements.get('#difficulty').value = 'easy';
     elements.get('#mode').onchange({ target: { value: mode } });
+    if (mode === 'ai') press('Enter');
     tick(95);
     first.buttons[0].pressed = true;
     second.buttons[3].pressed = true;
@@ -392,9 +397,9 @@ test('the last hit locks the round score and Enter starts a fresh match after tw
     if (i === 0) tick(250);
   }
   assert.equal(state().ended, true);
-  // The loser falls for one more second. Then the picture holds still.
-  const fall = tick(120, 120);
-  assert.ok(fall >= 58 && fall <= 60);
+  // The loser falls and the finisher plays. Then the picture holds still.
+  const show = tick(480, 120);
+  assert.ok(show >= 197 && show <= 200);
   assert.equal(tick(120, 120), 0);
   assert.equal(elements.get('#start').textContent, 'Rematch');
   assert.match(elements.get('#status').textContent, /Dillin wins!/);
@@ -775,7 +780,7 @@ test('a finished match plays out, then offers a rematch and one fitting next ste
     press('Enter');
     assert.equal(cabinet.dataset.state, 'fighting');
     finishMatch(game, winner);
-    // The deck keeps its place and nothing covers the fall for a second.
+    // The deck keeps its place and nothing covers the fall or the finisher.
     assert.equal(elements.get('#start').textContent, 'Rematch');
     assert.equal(cabinet.dataset.state, 'fighting');
     assert.equal(overlay.hidden, true);
@@ -783,7 +788,10 @@ test('a finished match plays out, then offers a rematch and one fitting next ste
     tick(30);
     assert.equal(state().bell, bell + 30);
     assert.equal(overlay.hidden, true);
-    tick(40);
+    tick(150);
+    assert.equal(overlay.hidden, true);
+    assert.equal(cabinet.dataset.state, 'fighting');
+    tick(30);
     assert.equal(overlay.hidden, false);
     assert.equal(cabinet.dataset.state, 'over');
     assert.equal(elements.get('#play').textContent, 'Rematch');
@@ -811,7 +819,7 @@ test('the rematch button takes focus only from keyboard players, and two players
     if (keyboard) press('KeyF');
     else keys.pointerdown({});
     finishMatch(game, 0);
-    tick(70);
+    tick(210);
     assert.equal(elements.get('#play').focused, Number(keyboard));
     for (const id of ['#next', '#friend', '#train']) assert.equal(elements.get(id).hidden, true);
   }
@@ -837,6 +845,8 @@ test('a player can fight the computer as Habanero with the usual controls', () =
   keys.keyup({ code: 'KeyA' });
   assert.ok(habanero.x < 700);
   assert.ok(state().cpu, 'The computer plays the other seat');
+  // Each match has a new seed, and the computer sometimes waits before it walks.
+  for (let i = 0; i < 120 && dillin.x <= 220; i++) tick(1);
   assert.ok(dillin.x > 220);
   habanero.meter = 100;
   Object.assign(habanero, { attack: '', stun: 0, cd: 0, block: false, y: 426 });
@@ -1058,4 +1068,341 @@ test('the sound button can be tried again after audio fails to open', async () =
     assert.equal(sound.disabled, false);
     assert.equal(sound['aria-pressed'], 'false');
   }
+});
+
+test('the strike buttons name the move a crouch or a jump gives them, and rest on the plain names', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  for (const name of ['Punch', 'Heavy', 'Special']) assert.ok(html.includes('aria-label="' + name + '">' + name + '<'));
+  for (const [seat, ground, air] of [['0', 'Brine Blast', 'Dill Dive'], ['1', 'Inferno Uppercut', 'Scoville Surge']]) {
+    const { elements, tick, press, keys, buttons, state } = startPrototype();
+    const names = () => [3, 4, 5].map(action => buttons[action].textContent);
+    const plain = ['Punch', 'Heavy', 'Special'];
+    elements.get('#trainee').value = seat;
+    elements.get('#mode').onchange({ target: { value: 'training' } });
+    const finger = { pointerId: 1, button: 0, preventDefault() {} };
+    tick(2);
+    buttons[7].pointerdown(finger);
+    tick(2);
+    assert.deepEqual(names(), ['Low jab', 'Sweep', ground]);
+    // The names stay put while the move they started plays out.
+    press('KeyH');
+    tick(20);
+    assert.ok(state().fighters[seat].attack);
+    assert.deepEqual(names(), ['Low jab', 'Sweep', ground]);
+    press('KeyP');
+    tick(1);
+    assert.deepEqual(names(), plain);
+    press('KeyP');
+    buttons[7].pointerup(finger);
+    tick(70);
+    assert.deepEqual(names(), plain);
+    keys.keydown({ code: 'KeyW', preventDefault() {} });
+    keys.keyup({ code: 'KeyW' });
+    tick(4);
+    assert.deepEqual(names(), ['Overhead', 'Overhead', air]);
+    tick(60);
+    assert.deepEqual(names(), plain);
+  }
+});
+
+// A stand-in for the browser's storage. Blocked storage throws on every call.
+function shelf(text = null, blocked = false) {
+  return {
+    text,
+    getItem() {
+      if (blocked) throw new Error('blocked');
+      return this.text;
+    },
+    setItem(_key, value) {
+      if (blocked) throw new Error('blocked');
+      this.text = value;
+    },
+  };
+}
+
+test('the fighter, level and arena come back on the next visit, but never the mode', () => {
+  const storage = shelf();
+  const first = startPrototype({ storage }).elements;
+  for (const [id, value] of [['#trainee', '1'], ['#difficulty', 'hard'], ['#arena', 'hq']]) {
+    first.get(id).value = value;
+    first.get(id).onchange({ target: { value } });
+  }
+  first.get('#mode').value = 'training';
+  first.get('#mode').onchange({ target: { value: 'training' } });
+  const { elements, press, tick, state } = startPrototype({ storage });
+  tick(5);
+  assert.equal(state().arena, 'hq');
+  assert.equal(state().you, 1);
+  assert.equal(elements.get('#mode').value, undefined);
+  press('Enter');
+  tick(90);
+  assert.equal(state().difficulty, 'hard');
+  assert.ok(!state().training && state().cpu);
+});
+
+test('blocked, broken or foreign storage changes nothing', () => {
+  for (const storage of [
+    shelf(null, true), shelf('{'), shelf('7'), shelf('null'), shelf('[]'),
+    shelf('{"fighter":2,"level":"toString","arena":"<b>","sound":"yes"}'),
+  ]) {
+    const { elements, press, tick, state } = startPrototype({ storage });
+    for (const id of ['#trainee', '#difficulty', '#arena']) assert.equal(elements.get(id).value, undefined);
+    assert.notEqual(elements.get('#sound').textContent, 'Sound on');
+    elements.get('#arena').value = 'dam';
+    elements.get('#arena').onchange();
+    press('Enter');
+    tick(90);
+    assert.equal(state().arena, 'dam');
+    assert.ok(state().run);
+  }
+});
+
+test('sound left on returns with the first Start, and says so if it cannot', async () => {
+  for (const works of [true, false]) {
+    const storage = shelf('{"sound":true}');
+    let opened = 0;
+    class Speaker {
+      constructor() {
+        opened++;
+        if (!works) throw new Error('no device');
+        Object.assign(this, { state: 'running', sampleRate: 24000, destination: {} });
+      }
+      resume() { return Promise.resolve(); }
+      close() { return Promise.resolve(); }
+      createBuffer(_channels, length) { return { getChannelData: () => new Float32Array(length) }; }
+      createBufferSource() { return { connect() {}, start() {}, stop() {} }; }
+    }
+    const { elements, press } = startPrototype({ storage, audio: Speaker });
+    const sound = elements.get('#sound');
+    assert.equal(sound.textContent, 'Sound on');
+    assert.equal(opened, 0, 'Nothing opens before a press');
+    press('Enter');
+    await new Promise(setImmediate);
+    assert.equal(opened, 1);
+    assert.equal(sound.textContent, works ? 'Sound on' : 'Sound off');
+    assert.equal(sound['aria-pressed'], String(works));
+    // A speaker that fails today does not erase the choice.
+    assert.equal(JSON.parse(storage.text).sound, true);
+    press('Enter');
+    assert.equal(opened, 1);
+    if (!works) continue;
+    await sound.onclick();
+    assert.equal(sound.textContent, 'Sound off');
+    assert.equal(JSON.parse(storage.text).sound, false);
+    assert.notEqual(startPrototype({ storage }).elements.get('#sound').textContent, 'Sound on');
+  }
+});
+
+const LADDER = [['easy', 'facility'], ['steady', 'dam'], ['sharp', 'facility'], ['normal', 'dam'], ['tough', 'hq']];
+function enterArcade(options) {
+  const game = startPrototype({ loading: true, ...options });
+  const mode = game.elements.get('#mode');
+  // The menu lists Arcade first, so a real page selects it by itself.
+  mode.value ||= 'arcade';
+  game.art.onReady();
+  game.text = id => game.elements.get(id).textContent;
+  return game;
+}
+
+test('the ladder climbs five fights, continues after a loss, and keeps the records', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<select id="mode"[^>]*>\s*<option value="arcade">/);
+  const storage = shelf();
+  const game = enterArcade({ storage });
+  const { elements, press, tick, state, text } = game;
+  assert.equal(text('#play'), 'Start fight');
+  assert.equal(text('#record'), 'Win five fights. Each one is harder.');
+  assert.ok(elements.get('.difficulty').hidden && elements.get('.arena').hidden);
+  press('Enter');
+  let lost = false;
+  for (let step = 0; step < 5; step++) {
+    tick(1);
+    assert.equal(state().difficulty, LADDER[step][0]);
+    assert.equal(state().arena, LADDER[step][1]);
+    assert.equal(state().note, 'FIGHT ' + (step + 1) + ' OF 5');
+    assert.equal(text('#status'), 'Fight ' + (step + 1) + ' of 5. First to two rounds wins!');
+    if (step === 2 && !lost) {
+      lost = true;
+      finishMatch(game, 1);
+      tick(210);
+      assert.equal(text('#play'), 'Continue');
+      assert.equal(elements.get('#train').hidden, false);
+      step--;
+    } else {
+      finishMatch(game, 0);
+      // The arena stays up until the next fight begins.
+      assert.equal(state().arena, LADDER[step][1]);
+      assert.equal(state().soon, LADDER[step + 1]?.[1]);
+      tick(210);
+      assert.equal(text('#play'), step < 4 ? 'Next fight' : 'Climb again');
+      assert.equal(elements.get('#train').hidden, true);
+    }
+    assert.equal(elements.get('#next').hidden, true);
+    if (step < 4) elements.get('#play').onclick();
+  }
+  assert.equal(state().finale, 'LADDER CLEARED!');
+  assert.match(text('#status'), /^You cleared the ladder in 0:\d\d\. That is your best time!$/);
+  assert.equal(elements.get('#friend').hidden, false);
+  const [dillin, habanero] = JSON.parse(storage.text).climbs;
+  assert.ok(dillin.time > 0 && dillin.ticks === 0 && dillin.rung === 0);
+  assert.deepEqual([dillin.far, dillin.best, dillin.streak], [5, 3, 3]);
+  assert.equal(habanero.far, 0);
+  const later = enterArcade({ storage });
+  assert.match(later.text('#record'), /^Best time 0:\d\d\. Best streak 3\.$/);
+  assert.equal(later.text('#play'), 'Start fight');
+  press('Enter');
+  tick(1);
+  assert.equal(state().difficulty, 'easy');
+});
+
+test('a climb waits for each fighter after a reload, and can start over', () => {
+  const storage = shelf();
+  const first = enterArcade({ storage });
+  first.press('Enter');
+  finishMatch(first, 0);
+  const { elements, press, tick, state, text } = enterArcade({ storage });
+  assert.equal(text('#play'), 'Fight 2 of 5');
+  assert.equal(text('#next'), 'Start over');
+  assert.equal(text('#record'), 'You have won 1 of 5 fights.');
+  tick(5);
+  assert.equal(state().arena, 'dam');
+  const you = elements.get('#trainee');
+  you.value = '1';
+  you.onchange();
+  assert.equal(text('#play'), 'Start fight');
+  assert.ok(elements.get('#next').hidden && !elements.get('#train').hidden);
+  you.value = '0';
+  you.onchange();
+  elements.get('#next').onclick();
+  tick(1);
+  assert.equal(state().difficulty, 'easy');
+  assert.equal(JSON.parse(storage.text).climbs[0].far, 1);
+  press('KeyP');
+  // One fight keeps today's levels, and the next visit remembers the change.
+  elements.get('#difficulty').value = 'normal';
+  elements.get('#mode').onchange({ target: { value: 'ai' } });
+  tick(1);
+  assert.equal(state().difficulty, 'normal');
+  assert.equal(state().note, '');
+  assert.equal(elements.get('.arena').hidden, false);
+  assert.equal(startPrototype({ storage }).elements.get('#mode').value, 'ai');
+});
+
+test('the ladder still climbs with storage blocked or full of nonsense', () => {
+  for (const storage of [shelf(null, true), shelf('{"climbs":[{"rung":99,"ticks":-4,"time":"fast"},7],"mode":"local"}'), shelf('{"climbs":"x"}')]) {
+    const game = enterArcade({ storage });
+    assert.equal(game.text('#play'), 'Start fight');
+    game.press('Enter');
+    finishMatch(game, 0);
+    game.tick(70);
+    game.press('Enter');
+    game.tick(1);
+    assert.equal(game.state().difficulty, 'steady');
+  }
+});
+
+test('a knockout win plays its finisher, a press skips it, and other endings go without', () => {
+  const over = game => game.elements.get('#starting').hidden === false;
+  const finger = { pointerId: 9, button: 0, preventDefault() {} };
+  for (const seat of [0, 1]) {
+    const game = startPrototype();
+    game.press('Enter');
+    finishMatch(game, seat);
+    game.tick(50);
+    const { finisher } = game.state();
+    assert.ok(finisher > 0 && finisher < 10);
+    // Too early to have seen anything, so a stray tap changes nothing.
+    game.press('KeyF');
+    game.tick(10);
+    assert.ok(!over(game));
+    game.tick(35);
+    game.buttons[3].pointerdown(finger);
+    game.buttons[3].pointerup(finger);
+    game.tick(2);
+    assert.ok(over(game));
+    assert.ok(game.state().finisher >= 150);
+  }
+  // Someone still hammering Punch from the fight sees most of it.
+  const masher = startPrototype();
+  masher.press('Enter');
+  finishMatch(masher, 0);
+  for (let t = 0; t < 120; t += 8) {
+    masher.press('KeyF');
+    masher.tick(8);
+  }
+  assert.ok(!over(masher));
+  masher.tick(12);
+  masher.press('KeyF');
+  masher.tick(2);
+  assert.ok(over(masher));
+  // A tap on the arena works too, and a controller.
+  for (const pad of [false, true]) {
+    const game = startPrototype();
+    const controller = makePad(0);
+    if (pad) game.pads.push(controller);
+    game.press('Enter');
+    finishMatch(game, 0);
+    game.tick(100);
+    if (pad) controller.buttons[2].pressed = true;
+    else game.elements.get('#g').pointerdown();
+    game.tick(3);
+    assert.ok(over(game));
+  }
+  // Enter goes straight into the next match.
+  const quick = startPrototype();
+  quick.press('Enter');
+  finishMatch(quick, 0);
+  quick.tick(60);
+  quick.press('Enter');
+  quick.tick(1);
+  assert.equal(quick.state().ended, false);
+  assert.equal(quick.state().finisher, undefined);
+  // Less motion shows the last picture and keeps today's one second wait.
+  const still = startPrototype({ reduced: true });
+  still.press('Enter');
+  finishMatch(still, 0);
+  still.tick(62);
+  assert.ok(over(still));
+  // A win on the clock has nobody on the floor to put in a jar.
+  const clock = startPrototype();
+  clock.elements.get('#mode').onchange({ target: { value: 'local' } });
+  clock.tick(90);
+  clock.state().fighters[0].score = 1;
+  clock.state().fighters[1].hp = 40;
+  clock.tick(98 * 60 + 40);
+  assert.equal(clock.state().ended, false);
+  clock.tick(30);
+  const final = clock.state();
+  assert.equal(final.ended, true, 'The clock ran out');
+  assert.equal(final.finisher, undefined);
+  clock.tick(62);
+  assert.ok(over(clock));
+});
+
+test('choosing a computer mode on the title waits for Start, and two players begin at once', () => {
+  const { elements, tick, state, press } = startPrototype();
+  const choose = value => elements.get('#mode').onchange({ target: { value } });
+  const waiting = () => elements.get('#starting').hidden !== true && !state().run;
+  tick(3);
+  choose('ai');
+  tick(3);
+  assert.ok(waiting());
+  assert.equal(elements.get('.difficulty').hidden, false);
+  assert.equal(elements.get('.arena').hidden, false);
+  choose('arcade');
+  tick(3);
+  assert.ok(waiting());
+  assert.equal(elements.get('.difficulty').hidden, true);
+  choose('ai');
+  press('Enter');
+  tick(3);
+  assert.equal(state().run, true);
+  // Once a fight is on, a new mode still starts straight away.
+  choose('arcade');
+  tick(3);
+  assert.equal(state().run, true);
+  const two = startPrototype();
+  two.elements.get('#mode').onchange({ target: { value: 'local' } });
+  two.tick(3);
+  assert.equal(two.state().run, true);
 });

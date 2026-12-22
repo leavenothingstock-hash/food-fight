@@ -4,7 +4,11 @@
 
 Open the **index.html at the repository root** to play Double-O-Dill against Herr Habanero. For a hosted copy, keep that file and the entire `playtest/` directory together. No build step, sign-in or network connection is required.
 
-Choose **vs Computer** to fight as either character or **2 Players** to play together on one device. Pick your fighter in the You menu. You always use the first keyboard layout, touch or a controller. The first fighter to win two rounds takes the match. Each round lasts up to 99 seconds. The computer starts at **Normal**. Choose **Easy** for more reaction time, or **Hard** for tighter defense. You can change difficulty during play without restarting. After a match, choose Rematch or take the suggested next level.
+Start fight opens **Arcade**, a ladder of five fights across the three arenas. Each fight is harder than the last. After a loss, choose Continue to repeat the same fight. The clock adds up fighting time only. Each fighter keeps a separate place, best time and longest win streak in the browser. Nothing is sent anywhere.
+
+Win a match by knockout and your fighter finishes it. Dillin seals Habanero in a pickle jar. Habanero spins Dillin through the salsa blender. It takes about two and a half seconds, and a press skips it. Visitors who ask for less motion see only the last picture. Draws and wins on the clock have no finisher.
+
+Choose **vs Computer** in the Mode menu for one match at the level you pick, or **2 Players** to play together on one device. Pick your fighter in the You menu. You always use the first keyboard layout, touch or a controller. The first fighter to win two rounds takes the match. Each round lasts up to 99 seconds. The computer starts at **Normal**. Choose **Easy** for more reaction time, or **Hard** for tighter defense. You can change difficulty during play without restarting. After a match, choose Rematch or take the suggested next level.
 
 Choose **Pickle Facility**, **Habanero HQ** or **Dam Good Pickle** in the arena menu next to Start. Preview a stage on the title screen, or change it during a match or drill without resetting the action. The floor and combat rules are the same in all three. Habanero HQ and Dam Good Pickle use original backgrounds generated with OpenAI ImageGen using the cabinet’s existing arena as a layout reference. The canvas adds embers and snowfall, which respect reduced motion.
 
@@ -60,15 +64,19 @@ The timer is off and health refills automatically. Check the readout for your la
 
 The move name appears under your fighter’s name. A cyan arc marks a low guard. The computer reacts to visible moves after a delay and learns repeated attacks within the round. On Normal and Hard it also learns to stand and guard against jumping strikes, then punches back. Land first and sweep to beat that guard. Keep landing with a low jab and it learns to duck as well.
 
-Choose **Sound off** in the header to turn effects on. The cabinet creates its own short sounds for movement, strikes, guards, projectiles, rounds and the match win. It starts silent on each visit.
+Choose **Sound off** in the header to turn effects on. The cabinet creates its own short sounds for movement, strikes, guards, projectiles, rounds and the match win. It starts silent on a first visit. If you left the sound on, it returns with the next Start.
 
-The touch controls operate your fighter. Slide your thumb between the arrows and Crouch, or from an arrow up to Jump to leap that way. Use a second finger to strike or block. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller. Turn a phone sideways for the largest arena. The menus return when you pause.
+The browser also remembers your fighter, level, arena and whether you last chose Arcade or vs Computer. The game plays the same with storage blocked.
+
+A hit holds both fighters for a moment, flashes and shakes the arena. The view moves in while the fighters are close. Both happen only in `playtest/graphics.js`. The simulation, its clock and the inputs never wait, so the online rooms can share the renderer. Reduced motion turns off the shake and keeps the full view.
+
+The touch controls operate your fighter. Slide your thumb between the arrows and Crouch, or from an arrow up to Jump to leap that way. The strike buttons name the move they will do while you crouch or jump. Use a second finger to strike or block. In 2 Players mode, Habanero uses the second keyboard layout or the second connected controller. Turn a phone sideways for the largest arena. The menus return when you pause.
 
 Run `node --test tests/prototype.test.mjs tests/combat.test.mjs tests/audio.test.mjs tests/graphics.test.mjs` to check the illustrated game. These tests cover combat, input replay, simulated controllers and touch events. `npm test` runs both games’ tests.
 
 ### Replaying a fight
 
-The illustrated game loads `playtest/combat.js` before the renderer and browser controls. The same classic script runs without a DOM. Call `createFight(difficulty, seed)` for a new match. The default is `normal` with a fixed seed. The cabinet supplies a fresh unsigned 32 bit seed on each start. Call `stepFight(state, first, second)` once per 60 Hz simulation tick, including during intros and round breaks. Each call updates the state in place.
+The illustrated game loads `playtest/combat.js` before the renderer and browser controls. The same classic script runs without a DOM. Call `createFight(difficulty, seed)` for a new match. The default is `normal` with a fixed seed. The levels are `easy`, `normal` and `hard`, plus `steady`, `sharp` and `tough` for the steps of the ladder. The cabinet supplies a fresh unsigned 32 bit seed on each start. Call `stepFight(state, first, second)` once per 60 Hz simulation tick, including during intros and round breaks. Each call updates the state in place.
 
 Each seat uses nine bits. Combine the values for held buttons each tick. Zero releases all buttons. Use `null` for either seat to enable the computer there. The local controller also accepts nine values in the same order to preserve analog movement.
 

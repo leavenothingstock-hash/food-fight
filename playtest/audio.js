@@ -158,5 +158,5 @@ function createFightAudio() {
     if (frame.fighters.some(f => f.score > old.fighters[f.id].score)) play(frame.ended ? 'win' : 'bell');
     else if (frame.notice === 'DRAW!' && old.notice !== frame.notice) play('bell');
   }
-  return { enable, disable, silence, wake, track, start: () => { silence(); wake(); play('round'); } };
+  return { enable, disable, silence, wake, track, cue: play, start: () => { silence(); wake(); play('round'); } };
 }
