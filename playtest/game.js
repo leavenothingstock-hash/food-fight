@@ -313,13 +313,25 @@
   startButton.onclick = start;
   // Pause takes the place of Start. Ignore the second half of a double click.
   pauseButton.onclick = (event) => { if (!(event?.detail > 1)) togglePause(); };
-  function chooseMode(next) {
+  function showMode(next) {
     mode = next;
     difficultyLabel.hidden = mode !== 'ai';
     fighterLabel.hidden = mode === 'local';
     rivalLabel.hidden = feedback.hidden = mode !== 'training';
+  }
+  function chooseMode(next) {
+    showMode(next);
     start();
   }
+  // Back can bring the last choices back into the menus, sometimes only once
+  // the page has loaded. Play what they say.
+  function readMenus() {
+    if (run) return;
+    showMode(modeSelect.value || 'ai');
+    seat = mode === 'local' ? 0 : Number(trainee.value || 0);
+    needsPaint = true;
+  }
+  window.addEventListener('pageshow', readMenus);
   modeSelect.onchange = (e) => chooseMode(e.target.value);
   trainButton.onclick = () => {
     modeSelect.value = 'training';
@@ -327,9 +339,8 @@
   };
   dummy.onchange = start;
   trainee.onchange = () => {
-    if (run) return start();
-    seat = Number(trainee.value);
-    needsPaint = true;
+    if (run) start();
+    else readMenus();
   };
   arena.onchange = () => {
     needsPaint = true;
@@ -358,6 +369,7 @@
     onRefresh: refresh,
     onReady() {
       refresh();
+      readMenus();
       playButton.textContent = 'Start fight';
       playButton.onclick = start;
       playButton.disabled = trainButton.disabled = startButton.disabled = modeSelect.disabled = difficulty.disabled = false;

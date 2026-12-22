@@ -859,6 +859,30 @@ test('a player can fight the computer as Habanero with the usual controls', () =
   assert.equal(elements.get('#status').textContent, 'Habanero wins! · CPU 0 · Habanero 2');
 });
 
+test('menus restored by the Back button match the fight they start', () => {
+  const seat = 1;
+  for (const late of [false, true]) for (const mode of ['local', 'training', 'ai']) {
+    const { elements, keys, tick, press, state, art } = startPrototype({ loading: true });
+    if (late) art.onReady();
+    elements.get('#mode').value = mode;
+    elements.get('#trainee').value = String(seat);
+    if (late) keys.pageshow({});
+    else art.onReady();
+    tick(5);
+    assert.equal(state().run, false);
+    assert.equal(state().you, mode === 'ai' ? seat : undefined);
+    assert.equal(elements.get('.difficulty').hidden, mode !== 'ai');
+    assert.equal(elements.get('.fighter').hidden, mode === 'local');
+    assert.equal(elements.get('#feedback').hidden, mode !== 'training');
+    press('Enter');
+    // Coming back to a page that kept its fight changes nothing.
+    keys.pageshow({});
+    tick(100);
+    assert.equal(!!state().training, mode === 'training');
+    assert.equal(!!state().cpu, mode === 'ai');
+  }
+});
+
 test('one thumb slides from an arrow onto Jump to leap that way, and steers back out of it', () => {
   const { elements, tick, state, buttons } = startPrototype();
   elements.get('#mode').onchange({ target: { value: 'local' } });
